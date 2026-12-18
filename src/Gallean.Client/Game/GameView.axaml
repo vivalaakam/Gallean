@@ -41,13 +41,13 @@
         <VisualLayerManager x:Name="PART_VisualLayerManager">
           <local:UiScaleDecorator MinContentWidth="1280" MinContentHeight="720">
             <Panel>
-              <local:CursorVisual CursorType="{Binding TopScreen.CursorType}" />
               <ContentPresenter x:Name="PART_ContentPresenter"
                                 Content="{TemplateBinding Content}"
                                 ContentTemplate="{TemplateBinding ContentTemplate}"
                                 Margin="{TemplateBinding Padding}"
                                 HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+              <local:CursorVisual CursorType="{Binding TopScreen.CursorType}" IsHitTestVisible="False" />
             </Panel>
           </local:UiScaleDecorator>
         </VisualLayerManager>

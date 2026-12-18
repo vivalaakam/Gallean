@@ -20,6 +20,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
     private bool reachHighlight;
     private bool allowPathBattles;
     private bool mapGrid;
+    private bool confirmEndTurn;
 
     public SettingsScreenViewModel(GameViewModel gameViewModel)
     {
@@ -39,6 +40,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         reachHighlight = gameViewModel.Settings.ReachHighlight;
         allowPathBattles = gameViewModel.Settings.AllowPathBattles;
         mapGrid = gameViewModel.Settings.MapGrid;
+        confirmEndTurn = gameViewModel.Settings.ConfirmEndTurn;
 
         gameViewModel.PropertyChanged += OnGamePropertyChanged;
     }
@@ -223,6 +225,18 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         }
     }
 
+    public bool ConfirmEndTurn
+    {
+        get => confirmEndTurn;
+        set
+        {
+            if (SetProperty(ref confirmEndTurn, value))
+            {
+                Apply();
+            }
+        }
+    }
+
     public bool Windowed
     {
         get => gameViewModel.IsWindowed;
@@ -245,7 +259,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
 
     private void Apply()
     {
-        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid));
+        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn));
     }
 
     private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)

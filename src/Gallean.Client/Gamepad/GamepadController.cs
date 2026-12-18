@@ -17,11 +17,15 @@ internal sealed class GamepadController : IDisposable
     private readonly TopLevel window;
     private readonly IGamepadStateReader reader;
     private readonly GamepadKeyEmulator emulator;
+    private readonly GamepadPointerController pointerController;
+    private readonly AnimationClock frameClock = new();
     private readonly ILog? log;
 
     private bool disposed;
     private bool wasConnected;
+    private bool wasAPressed;
     private Visual? lastFallbackRoot;
+    private WorldVisual? lastActiveWorld;
 
     public GamepadController(TopLevel window, IGamepadStateReader reader, ILog? log = null, TimeProvider? timeProvider = null)
     {
@@ -29,6 +33,7 @@ internal sealed class GamepadController : IDisposable
         this.reader = reader;
         this.log = log;
         emulator = new GamepadKeyEmulator(timeProvider ?? TimeProvider.System);
+        pointerController = new GamepadPointerController(window);
 
         Subscribe();
     }
@@ -41,6 +46,9 @@ internal sealed class GamepadController : IDisposable
         }
 
         disposed = true;
+        lastActiveWorld?.SetGamepadPanDirection(default);
+        lastActiveWorld = null;
+        pointerController.Dispose();
 
         if (reader is IDisposable disposableReader)
         {
@@ -62,16 +70,41 @@ internal sealed class GamepadController : IDisposable
 
         try
         {
+            TimeSpan delta = frameClock.Tick();
+            ulong timestamp = (ulong)Math.Max(0.0, frameClock.Now.TotalMilliseconds);
+
             GamepadSnapshot? snapshot = IsWindowActive() ? reader.ReadSnapshot() : null;
             bool isConnected = snapshot is not null;
-            IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(snapshot);
+            WorldVisual? activeWorld = GetActiveWorldVisual();
 
-            if (isConnected && (!wasConnected || events.Count > 0))
+            if (!ReferenceEquals(lastActiveWorld, activeWorld))
             {
-                EnsureScreenFocus();
+                lastActiveWorld?.SetGamepadPanDirection(default);
+                lastActiveWorld = activeWorld;
+            }
+
+            bool worldMode = isConnected && activeWorld is not null;
+            IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(snapshot, suppressPointerControlledInputs: worldMode);
+
+            if (worldMode)
+            {
+                Vector panVector = snapshot!.Value.ResolvePanVector();
+                activeWorld!.SetGamepadPanDirection(panVector);
+                pointerController.Update(snapshot.Value, wasAPressed, delta, timestamp, panActive: panVector is not { X: 0, Y: 0 });
+            }
+            else
+            {
+                activeWorld?.SetGamepadPanDirection(default);
+                pointerController.Deactivate(timestamp);
+
+                if (isConnected && (!wasConnected || events.Count > 0))
+                {
+                    EnsureScreenFocus();
+                }
             }
 
             wasConnected = isConnected;
+            wasAPressed = snapshot?.A ?? false;
 
             foreach (GamepadKeyEvent evt in events)
             {
@@ -87,6 +120,18 @@ internal sealed class GamepadController : IDisposable
         {
             Subscribe();
         }
+    }
+
+    private WorldVisual? GetActiveWorldVisual()
+    {
+        if (window is not GameView { TopScreen: WorldScreenViewModel } gameView)
+        {
+            return null;
+        }
+
+        return gameView.GetTopScreenRoot() is WorldScreenView worldView
+            ? worldView.World
+            : null;
     }
 
     private bool IsWindowActive()

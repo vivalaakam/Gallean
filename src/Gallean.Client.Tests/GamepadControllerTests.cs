@@ -10,9 +10,11 @@ using Gallean.Common;
 using Gallean.Configuration;
 using Gallean.Engine;
 using Gallean.Engine.Contracts;
+using Gallean.Engine.Tests;
 using Gallean.Entities.GameData;
 using Gallean.Tests.Common;
 using NUnit.Framework;
+using SkiaSharp;
 
 namespace Gallean.Client.Tests;
 
@@ -60,8 +62,10 @@ public sealed class GamepadControllerTests
     private static GamepadSnapshot Snapshot(
         bool a = false, bool b = false, bool y = false, bool start = false,
         bool dpadUp = false, bool dpadDown = false, bool dpadLeft = false, bool dpadRight = false,
-        int stickX = 0, int stickY = 0) =>
-        new(a, b, y, start, dpadUp, dpadDown, dpadLeft, dpadRight, stickX, stickY);
+        int stickX = 0, int stickY = 0,
+        bool rightShoulder = false, int rightStickX = 0, int rightStickY = 0,
+        bool select = false) =>
+        new(a, b, y, start, dpadUp, dpadDown, dpadLeft, dpadRight, stickX, stickY, rightShoulder, rightStickX, rightStickY, select);
 
     private (GameView Window, GameViewModel Game, FakeGamepadStateReader Reader) CreateHarness(Sandbox sb)
     {
@@ -686,5 +690,344 @@ public sealed class GamepadControllerTests
         await SkipFramesAsync(5);
 
         Assert.That(window.FocusManager?.GetFocusedElement(), Is.EqualTo(playerType));
+    }
+
+    private async Task<(GameView Window, GameViewModel Game, WorldScreenViewModel World, WorldScreenView View, FakeGamepadStateReader Reader)> CreateWorldHarnessAsync(
+        Sandbox sb,
+        bool includeCapital = false)
+    {
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        string[] mapRows = Enumerable.Repeat(new string('.', 24), 24).ToArray();
+        WorldMap map = TestHelpers.BuildMap(mapRows);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+        UnitDefinition leader = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("Leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 10,
+            leadership: 6);
+        WorldStack alpha = TestHelpers.SimpleStack(
+            new WorldStackId("Alpha"),
+            player.Id,
+            new WorldPosition(12, 12),
+            TestHelpers.SingleUnitGrid(new WorldUnitId("leader1"), leader),
+            movementPoints: 10);
+        WorldStack exhausted = TestHelpers.SimpleStack(
+            new WorldStackId("Exhausted"),
+            player.Id,
+            new WorldPosition(14, 12),
+            TestHelpers.SingleUnitGrid(new WorldUnitId("leader2"), leader),
+            movementPoints: 0);
+        WorldStack bravo = TestHelpers.SimpleStack(
+            new WorldStackId("Bravo"),
+            player.Id,
+            new WorldPosition(16, 12),
+            TestHelpers.SingleUnitGrid(new WorldUnitId("leader3"), leader),
+            movementPoints: 10);
+
+        TestWorldEngineBuilder worldBuilder = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(leader)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithStack(alpha)
+            .WithStack(exhausted)
+            .WithStack(bravo)
+            .WithSubrace(TestHelpers.NeutralSubrace);
+
+        if (includeCapital)
+        {
+            WorldCapital capital = TestHelpers.SimpleCapital(
+                new WorldFortificationId("Capital"),
+                player.Id,
+                new WorldPosition(4, 4),
+                UnitGrid<WorldUnit>.Empty);
+            worldBuilder.WithCapital(capital);
+        }
+
+        (GameSession session, _) = worldBuilder.BuildSession();
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        WorldScreenViewModel world = new(gameModel, gameViewModel, new RandomProvider(0));
+        gameViewModel.ShowScreen(world);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<WorldScreenView>().Any(), "WorldScreenView did not attach.");
+        WorldScreenView worldView = window.GetVisualDescendants().OfType<WorldScreenView>().First();
+
+        await WaitUntilAsync(() => worldView.SnapshotWorker?.Current is not null, "WorldScreenSnapshotWorker did not produce an initial snapshot.");
+        world.CompleteGameStart();
+        await SkipFramesAsync(4);
+
+        return (window, gameViewModel, world, worldView, reader);
+    }
+
+    [AvaloniaTest]
+    public async Task World_RightStick_PansMapCamera()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, _, _, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        Point initialCenter = worldView.Camera.Center;
+
+        reader.Snapshot = Snapshot(rightStickX: 30000, rightStickY: 20000);
+        await WaitUntilAsync(
+            () => worldView.Camera.Center.X > initialCenter.X + 20 && worldView.Camera.Center.Y > initialCenter.Y + 20,
+            "Right stick did not pan the world camera.");
+
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Point stoppedTarget = worldView.Camera.Target;
+        await SkipFramesAsync(5);
+
+        Assert.That(worldView.Camera.Target.X, Is.EqualTo(stoppedTarget.X).Within(0.01));
+        Assert.That(worldView.Camera.Target.Y, Is.EqualTo(stoppedTarget.Y).Within(0.01));
+    }
+
+    [AvaloniaTest]
+    public async Task World_LeftStick_MovesVirtualCursorAndUpdatesMapHover()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, _, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        Assert.That(CursorScope.GetVirtualPosition(window), Is.Null);
+
+        Point center = new(window.ClientSize.Width / 2.0, window.ClientSize.Height / 2.0);
+        reader.Snapshot = Snapshot(stickX: 32767, stickY: 16000);
+
+        await WaitUntilAsync(() =>
+        {
+            Point? pos = CursorScope.GetVirtualPosition(window);
+            return pos is not null && pos.Value.X > center.X + 20 && pos.Value.Y > center.Y + 5;
+        }, "Left stick did not move the virtual cursor.");
+
+        await WaitUntilAsync(() => world.RenderRequest.Cursor.HoverTile is not null, "Moving the virtual cursor did not update world hover tile.");
+
+        Point? finalPosition = CursorScope.GetVirtualPosition(window);
+        Assert.That(finalPosition, Is.Not.Null);
+        Assert.That(finalPosition!.Value.X, Is.GreaterThan(center.X));
+        Assert.That(finalPosition.Value.Y, Is.GreaterThan(center.Y));
+    }
+
+    [AvaloniaTest]
+    public async Task World_RightShoulder_SelectsFirstAvailableAndCyclesActiveHeroes()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, _, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        Assert.That(world.StackItems.All(item => !item.IsSelected), Is.True);
+
+        // First R1 press selects the first available hero (Alpha).
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "R1 did not select the first available hero.");
+
+        // Second R1 press skips the exhausted hero and selects Bravo.
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Bravo")).IsSelected, "R1 did not switch to the next active hero.");
+
+        // Third R1 press wraps back to Alpha.
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "R1 did not wrap back to the first active hero.");
+    }
+
+    [AvaloniaTest]
+    public async Task World_AButton_ClicksMapToSelectHeroAndBuildMovePath()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, _, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        // Center the camera on Alpha (12, 12) so the default virtual cursor at screen center lands directly on Alpha.
+        WorldPosition alphaTile = new(12, 12);
+        worldView.Camera.LookAt(WorldTransform.ToWorldPoint(alphaTile));
+        await SkipFramesAsync(2);
+
+        Assert.That(world.StackItems.All(item => !item.IsSelected), Is.True);
+
+        // Pressing A clicks the tile under the cursor, selecting Alpha.
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "A button did not select the hero under the cursor.");
+
+        // Move the virtual cursor away from Alpha with the left stick onto a neighboring tile.
+        reader.Snapshot = Snapshot(stickX: 32767);
+        await WaitUntilAsync(() => world.RenderRequest.Cursor.HoverTile is { } hovered && hovered != alphaTile, "Left stick did not move cursor to a neighboring tile.");
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        // Pressing A again clicks that tile and builds a move path (without finishing the stack as Enter would).
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => world.RenderRequest.Cursor.Path is not null, "A button did not set a move path on the clicked tile.");
+        Assert.That(world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsFinished, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task World_AButton_ClicksHudButtonAndDeactivatesVirtualCursor()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, GameViewModel gameViewModel, _, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb, includeCapital: true);
+
+        Button capitalButton = worldView.GetVisualDescendants()
+            .OfType<Button>()
+            .First(button => button.Classes.Contains("primary"));
+        Point? buttonCenter = capitalButton.TranslatePoint(new Point(capitalButton.Bounds.Width / 2.0, capitalButton.Bounds.Height / 2.0), window);
+        Assert.That(buttonCenter, Is.Not.Null);
+
+        // Start from a known mouse location near the Capital button, then nudge with the right stick and click with A.
+        window.MouseMove(buttonCenter!.Value);
+        await SkipFramesAsync(2);
+
+        await TapAsync(reader, Snapshot(a: true));
+
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ManagementScreenViewModel, "A button did not click the Capital HUD button.");
+        await WaitUntilAsync(() => CursorScope.GetVirtualPosition(window) is null, "Virtual cursor did not hide after leaving the world screen.");
+    }
+
+    [AvaloniaTest]
+    public async Task World_RealMouseMove_HidesVirtualCursor()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, _, _, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        reader.Snapshot = Snapshot(stickX: 25000);
+        await WaitUntilAsync(() => CursorScope.GetVirtualPosition(window) is not null, "Left stick did not activate the virtual cursor.");
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        window.MouseMove(new Point(200, 200));
+        await SkipFramesAsync(2);
+
+        Assert.That(CursorScope.GetVirtualPosition(window), Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task World_HoldingAAcrossTransition_DoesNotTriggerPhantomClick()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        WorldPosition alphaTile = new(12, 12);
+        worldView.Camera.LookAt(WorldTransform.ToWorldPoint(alphaTile));
+        await SkipFramesAsync(2);
+
+        // Open a modal screen on top of World and hold A there.
+        ExitPromptViewModel prompt = new(gameViewModel);
+        gameViewModel.OpenScreen(prompt);
+        await SkipFramesAsync(2);
+
+        reader.Snapshot = Snapshot(a: true);
+        await WaitForPollAsync(reader);
+
+        // Close the modal while A is still held — returning to World must not click the map.
+        gameViewModel.CloseScreen(prompt);
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, world));
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(4);
+
+        Assert.That(world.StackItems.All(item => !item.IsSelected), Is.True, "Holding A across a screen transition should not click the map.");
+
+        // Releasing and pressing A fresh clicks normally.
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await TapAsync(reader, Snapshot(a: true));
+
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "Fresh A press after release did not click the map.");
+    }
+
+    [AvaloniaTest]
+    public async Task World_Select_WithConfirmEnabled_OpensPromptAndConfirmEndsTurn()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, GameViewModel gameViewModel, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        Assert.That(gameViewModel.Settings.ConfirmEndTurn, Is.True);
+        int initialTurn = world.RenderRequest.State.TurnInfo.TurnNumber;
+
+        await TapAsync(reader, Snapshot(select: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "Select did not open the end turn confirmation prompt.");
+        Assert.That(world.RenderRequest.State.TurnInfo.TurnNumber, Is.EqualTo(initialTurn));
+
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, world), "Confirming the prompt did not return to the world screen.");
+        await WaitUntilAsync(() => world.RenderRequest.State.TurnInfo.TurnNumber == initialTurn + 1, "Confirming the prompt did not end the turn.");
+    }
+
+    [AvaloniaTest]
+    public async Task World_Select_WithConfirmEnabled_CancelKeepsCurrentTurn()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, GameViewModel gameViewModel, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        int initialTurn = world.RenderRequest.State.TurnInfo.TurnNumber;
+
+        await TapAsync(reader, Snapshot(select: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "Select did not open the end turn confirmation prompt.");
+
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(b: true));
+
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, world), "Canceling the prompt did not return to the world screen.");
+        await SkipFramesAsync(4);
+        Assert.That(world.RenderRequest.State.TurnInfo.TurnNumber, Is.EqualTo(initialTurn));
+    }
+
+    [AvaloniaTest]
+    public async Task World_Select_WithConfirmDisabled_EndsTurnImmediately()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, GameViewModel gameViewModel, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        gameViewModel.UpdateSettings(gameViewModel.Settings with { ConfirmEndTurn = false });
+        int initialTurn = world.RenderRequest.State.TurnInfo.TurnNumber;
+
+        await TapAsync(reader, Snapshot(select: true));
+
+        await WaitUntilAsync(() => world.RenderRequest.State.TurnInfo.TurnNumber == initialTurn + 1, "Select did not end the turn immediately when confirmation is disabled.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(world));
     }
 }

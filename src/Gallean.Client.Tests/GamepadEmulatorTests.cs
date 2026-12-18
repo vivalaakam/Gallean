@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Input;
 using NUnit.Framework;
 
@@ -109,6 +110,74 @@ public sealed class GamepadEmulatorTests
 
         Assert.That(reader.InitializationError, Is.Null);
         Assert.DoesNotThrow(() => reader.ReadSnapshot());
+    }
+
+    [Test]
+    public void PanVector_RightStickWithinDeadZone_ReturnsZero()
+    {
+        GamepadSnapshot snapshot = new(false, false, false, false, false, false, false, false, 0, 0, RightStickX: 4000, RightStickY: -4000);
+
+        Assert.That(snapshot.ResolvePanVector(), Is.EqualTo(default(Vector)));
+    }
+
+    [Test]
+    public void PanVector_RightStickFullRight_ReturnsUnitRight()
+    {
+        GamepadSnapshot snapshot = new(false, false, false, false, false, false, false, false, 0, 0, RightStickX: 32767, RightStickY: 0);
+        Vector vector = snapshot.ResolvePanVector();
+
+        Assert.That(vector.X, Is.EqualTo(1.0).Within(1e-6));
+        Assert.That(vector.Y, Is.EqualTo(0.0).Within(1e-6));
+    }
+
+    [Test]
+    public void PanVector_RightStickDiagonal_PreservesDirectionAndClampsMagnitude()
+    {
+        GamepadSnapshot snapshot = new(false, false, false, false, false, false, false, false, 0, 0, RightStickX: 32767, RightStickY: -32767);
+        Vector vector = snapshot.ResolvePanVector();
+
+        Assert.That(vector.X, Is.GreaterThan(0.0));
+        Assert.That(vector.Y, Is.LessThan(0.0));
+        Assert.That(vector.Length, Is.EqualTo(1.0).Within(1e-6));
+    }
+
+    [Test]
+    public void PanVector_DPadWinsOverRightStick_AndNormalizesDiagonal()
+    {
+        GamepadSnapshot snapshot = new(false, false, false, false, DpadUp: true, DpadDown: false, DpadLeft: false, DpadRight: true, 0, 0, RightStickX: -30000, RightStickY: 30000);
+        Vector vector = snapshot.ResolvePanVector();
+
+        Assert.That(vector.X, Is.EqualTo(Math.Sqrt(0.5)).Within(1e-6));
+        Assert.That(vector.Y, Is.EqualTo(-Math.Sqrt(0.5)).Within(1e-6));
+    }
+
+    [Test]
+    public void CursorVector_LeftStickWithinDeadZone_ReturnsZero()
+    {
+        GamepadSnapshot snapshot = new(false, false, false, false, false, false, false, false, LeftStickX: 3000, LeftStickY: -3000);
+
+        Assert.That(snapshot.ResolveCursorVector(), Is.EqualTo(default(Vector)));
+    }
+
+    [Test]
+    public void CursorVector_LeftStickFullDeflection_ReturnsUnitVector()
+    {
+        GamepadSnapshot snapshot = new(false, false, false, false, false, false, false, false, LeftStickX: short.MinValue, LeftStickY: 0);
+        Vector vector = snapshot.ResolveCursorVector();
+
+        Assert.That(vector.X, Is.EqualTo(-1.0).Within(1e-6));
+        Assert.That(vector.Y, Is.EqualTo(0.0).Within(1e-6));
+    }
+
+    [Test]
+    public void CursorVector_LeftStickHalfTilt_IsSlowerThanLinearForPrecision()
+    {
+        int mid = (GamepadSnapshot.DefaultDeadZone + 32767) / 2;
+        GamepadSnapshot snapshot = new(false, false, false, false, false, false, false, false, LeftStickX: mid, LeftStickY: 0);
+        Vector vector = snapshot.ResolveCursorVector();
+
+        Assert.That(vector.X, Is.GreaterThan(0.0));
+        Assert.That(vector.X, Is.LessThan(0.5));
     }
 }
 
@@ -317,5 +386,81 @@ public sealed class GamepadKeyEmulatorTests
         IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(null);
 
         Assert.That(events, Is.Empty);
+    }
+
+    [Test]
+    public void RightShoulder_PressAndRelease_EmitsVirtualKey()
+    {
+        GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
+
+        IReadOnlyList<GamepadKeyEvent> down = emulator.ComputeKeyEvents(
+            new GamepadSnapshot(false, false, false, false, false, false, false, false, 0, 0, RightShoulder: true));
+        Assert.That(down, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.RightShoulder, IsUp: false) }));
+
+        IReadOnlyList<GamepadKeyEvent> up = emulator.ComputeKeyEvents(Empty());
+        Assert.That(up, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.RightShoulder, IsUp: true) }));
+    }
+
+    [Test]
+    public void Select_PressAndRelease_EmitsVirtualKey()
+    {
+        GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
+
+        IReadOnlyList<GamepadKeyEvent> down = emulator.ComputeKeyEvents(
+            new GamepadSnapshot(false, false, false, false, false, false, false, false, 0, 0, Select: true));
+        Assert.That(down, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.Select, IsUp: false) }));
+
+        IReadOnlyList<GamepadKeyEvent> up = emulator.ComputeKeyEvents(Empty());
+        Assert.That(up, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.Select, IsUp: true) }));
+    }
+
+    [Test]
+    public void WorldMode_SuppressesEnterAndDirections_ButKeepsRightShoulderSelectAndEscape()
+    {
+        GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
+
+        IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(
+            new GamepadSnapshot(A: true, B: true, Y: false, Start: false, DpadUp: true, DpadDown: false, DpadLeft: false, DpadRight: false, LeftStickX: 20000, LeftStickY: 0, RightShoulder: true, Select: true),
+            suppressPointerControlledInputs: true);
+
+        Assert.That(events, Is.EqualTo(new[]
+        {
+            new GamepadKeyEvent(Key.Escape, IsUp: false),
+            new GamepadKeyEvent(GamepadVirtualKeys.RightShoulder, IsUp: false),
+            new GamepadKeyEvent(GamepadVirtualKeys.Select, IsUp: false),
+        }));
+    }
+
+    [Test]
+    public void EnteringWorldMode_ReleasesHeldEnterAndDirection()
+    {
+        GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
+        GamepadSnapshot held = new(A: true, B: false, Y: false, Start: false, DpadUp: false, DpadDown: true, DpadLeft: false, DpadRight: false, LeftStickX: 0, LeftStickY: 0);
+
+        emulator.ComputeKeyEvents(held, suppressPointerControlledInputs: false);
+
+        IReadOnlyList<GamepadKeyEvent> transitionEvents = emulator.ComputeKeyEvents(held, suppressPointerControlledInputs: true);
+
+        Assert.That(transitionEvents, Is.EqualTo(new[]
+        {
+            new GamepadKeyEvent(Key.Enter, IsUp: true),
+            new GamepadKeyEvent(Key.Down, IsUp: true),
+        }));
+    }
+
+    [Test]
+    public void LeavingWorldMode_WhileHoldingA_DoesNotEmitPhantomEnter()
+    {
+        GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
+        GamepadSnapshot holdingA = new(A: true, B: false, Y: false, Start: false, DpadUp: false, DpadDown: false, DpadLeft: false, DpadRight: false, LeftStickX: 0, LeftStickY: 0);
+
+        Assert.That(emulator.ComputeKeyEvents(holdingA, suppressPointerControlledInputs: true), Is.Empty);
+        Assert.That(emulator.ComputeKeyEvents(holdingA, suppressPointerControlledInputs: false), Is.Empty);
+
+        // Once released and pressed again in menu mode, Enter fires normally.
+        Assert.That(emulator.ComputeKeyEvents(Empty(), suppressPointerControlledInputs: false), Is.Empty);
+        Assert.That(
+            emulator.ComputeKeyEvents(holdingA, suppressPointerControlledInputs: false),
+            Is.EqualTo(new[] { new GamepadKeyEvent(Key.Enter, IsUp: false) }));
     }
 }

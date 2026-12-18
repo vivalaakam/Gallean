@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 
 namespace Gallean.Client;
 
@@ -108,6 +109,29 @@ internal sealed partial class CursorVisual : Control
             Reset();
             Refresh();
         }
+        else if (e.Property == CursorScope.VirtualPositionProperty)
+        {
+            UpdateVirtualCursor();
+        }
+    }
+
+    private void UpdateVirtualCursor()
+    {
+        if (topLevel is null)
+        {
+            return;
+        }
+
+        if (CursorScope.GetVirtualPosition(topLevel) is not null)
+        {
+            topLevel.SetCursorOverride(noneCursor);
+        }
+        else if (animation is not null)
+        {
+            topLevel.SetCursorOverride(animation[frameIndex]);
+        }
+
+        InvalidateVisual();
     }
 
     private void Reset()
@@ -121,6 +145,7 @@ internal sealed partial class CursorVisual : Control
 
         cache.Clear();
         animation = null;
+        InvalidateVisual();
     }
 
     private void Refresh()
@@ -157,9 +182,56 @@ internal sealed partial class CursorVisual : Control
         animation = current;
         frameIndex = 0;
         startTime = null;
-        topLevel.SetCursorOverride(current[0]);
+
+        if (CursorScope.GetVirtualPosition(topLevel) is not null)
+        {
+            topLevel.SetCursorOverride(noneCursor);
+            InvalidateVisual();
+        }
+        else
+        {
+            topLevel.SetCursorOverride(current[0]);
+        }
 
         RequestFrame();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+
+        if (topLevel is null || animation is null)
+        {
+            return;
+        }
+
+        Point? virtualPosition = CursorScope.GetVirtualPosition(topLevel);
+
+        if (virtualPosition is null)
+        {
+            return;
+        }
+
+        Point? localPosition = topLevel.TranslatePoint(virtualPosition.Value, this);
+
+        if (localPosition is null)
+        {
+            return;
+        }
+
+        double scaling = animation.Scaling;
+
+        if (scaling <= 0)
+        {
+            return;
+        }
+
+        double width = animation.Size.Width / scaling;
+        double height = animation.Size.Height / scaling;
+        double x = localPosition.Value.X - animation.HotSpot.X / scaling;
+        double y = localPosition.Value.Y - animation.HotSpot.Y / scaling;
+
+        context.DrawImage(animation.GetBitmap(frameIndex), new Rect(x, y, width, height));
     }
 
     private void RequestFrame()
@@ -187,7 +259,15 @@ internal sealed partial class CursorVisual : Control
         if (index != frameIndex)
         {
             frameIndex = index;
-            topLevel.SetCursorOverride(animation[index]);
+
+            if (CursorScope.GetVirtualPosition(topLevel) is not null)
+            {
+                InvalidateVisual();
+            }
+            else
+            {
+                topLevel.SetCursorOverride(animation[index]);
+            }
         }
 
         RequestFrame();

@@ -13,8 +13,14 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
 
     private GamepadSnapshot? previous;
     private DateTimeOffset nextRepeatAt;
+    private bool heldEnter;
+    private bool heldEscape;
+    private bool heldTriangle;
+    private bool heldRightShoulder;
+    private bool heldSelect;
+    private GamepadDirection heldDirection;
 
-    public IReadOnlyList<GamepadKeyEvent> ComputeKeyEvents(GamepadSnapshot? snapshot)
+    public IReadOnlyList<GamepadKeyEvent> ComputeKeyEvents(GamepadSnapshot? snapshot, bool suppressPointerControlledInputs = false)
     {
         List<GamepadKeyEvent>? events = null;
 
@@ -30,30 +36,58 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
         GamepadSnapshot current = snapshot.Value;
         GamepadSnapshot? was = previous;
 
-        EmitButtonEvents(ref events, Key.Enter, current.A, was?.A ?? false);
-        EmitButtonEvents(ref events, Key.Escape, current.B || current.Start, (was?.B ?? false) || (was?.Start ?? false));
-        EmitButtonEvents(ref events, GamepadVirtualKeys.Triangle, current.Y, was?.Y ?? false);
-
-        GamepadDirection currentDirection = current.ResolveDirection();
-        GamepadDirection previousDirection = was is null ? GamepadDirection.None : was.Value.ResolveDirection();
-
-        if (currentDirection != previousDirection)
+        if (suppressPointerControlledInputs)
         {
-            if (previousDirection != GamepadDirection.None)
+            if (heldEnter)
             {
-                AddEvent(ref events, new GamepadKeyEvent(DirectionKey(previousDirection), IsUp: true));
-            }
-
-            if (currentDirection != GamepadDirection.None)
-            {
-                AddEvent(ref events, new GamepadKeyEvent(DirectionKey(currentDirection), IsUp: false));
-                nextRepeatAt = timeProvider.GetUtcNow() + RepeatDelay;
+                AddEvent(ref events, new GamepadKeyEvent(Key.Enter, IsUp: true));
+                heldEnter = false;
             }
         }
-        else if (currentDirection != GamepadDirection.None && timeProvider.GetUtcNow() >= nextRepeatAt)
+        else
         {
-            AddEvent(ref events, new GamepadKeyEvent(DirectionKey(currentDirection), IsUp: false));
-            nextRepeatAt = timeProvider.GetUtcNow() + RepeatInterval;
+            EmitButtonEvents(ref events, Key.Enter, current.A, was?.A ?? false, ref heldEnter);
+        }
+
+        EmitButtonEvents(ref events, Key.Escape, current.B || current.Start, (was?.B ?? false) || (was?.Start ?? false), ref heldEscape);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.Triangle, current.Y, was?.Y ?? false, ref heldTriangle);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.RightShoulder, current.RightShoulder, was?.RightShoulder ?? false, ref heldRightShoulder);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.Select, current.Select, was?.Select ?? false, ref heldSelect);
+
+        if (suppressPointerControlledInputs)
+        {
+            if (heldDirection != GamepadDirection.None)
+            {
+                AddEvent(ref events, new GamepadKeyEvent(DirectionKey(heldDirection), IsUp: true));
+                heldDirection = GamepadDirection.None;
+                nextRepeatAt = DateTimeOffset.MinValue;
+            }
+        }
+        else
+        {
+            GamepadDirection currentDirection = current.ResolveDirection();
+            GamepadDirection previousDirection = was is null ? GamepadDirection.None : was.Value.ResolveDirection();
+
+            if (currentDirection != previousDirection)
+            {
+                if (heldDirection != GamepadDirection.None)
+                {
+                    AddEvent(ref events, new GamepadKeyEvent(DirectionKey(heldDirection), IsUp: true));
+                    heldDirection = GamepadDirection.None;
+                }
+
+                if (currentDirection != GamepadDirection.None)
+                {
+                    AddEvent(ref events, new GamepadKeyEvent(DirectionKey(currentDirection), IsUp: false));
+                    heldDirection = currentDirection;
+                    nextRepeatAt = timeProvider.GetUtcNow() + RepeatDelay;
+                }
+            }
+            else if (heldDirection != GamepadDirection.None && timeProvider.GetUtcNow() >= nextRepeatAt)
+            {
+                AddEvent(ref events, new GamepadKeyEvent(DirectionKey(heldDirection), IsUp: false));
+                nextRepeatAt = timeProvider.GetUtcNow() + RepeatInterval;
+            }
         }
 
         previous = current;
@@ -63,45 +97,54 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
 
     private void ReleaseHeldKeys(ref List<GamepadKeyEvent>? events)
     {
-        if (previous is null)
-        {
-            return;
-        }
-
-        GamepadSnapshot held = previous.Value;
-
-        if (held.A)
+        if (heldEnter)
         {
             AddEvent(ref events, new GamepadKeyEvent(Key.Enter, IsUp: true));
+            heldEnter = false;
         }
 
-        if (held.B || held.Start)
+        if (heldEscape)
         {
             AddEvent(ref events, new GamepadKeyEvent(Key.Escape, IsUp: true));
+            heldEscape = false;
         }
 
-        if (held.Y)
+        if (heldTriangle)
         {
             AddEvent(ref events, new GamepadKeyEvent(GamepadVirtualKeys.Triangle, IsUp: true));
+            heldTriangle = false;
         }
 
-        GamepadDirection direction = held.ResolveDirection();
-
-        if (direction != GamepadDirection.None)
+        if (heldRightShoulder)
         {
-            AddEvent(ref events, new GamepadKeyEvent(DirectionKey(direction), IsUp: true));
+            AddEvent(ref events, new GamepadKeyEvent(GamepadVirtualKeys.RightShoulder, IsUp: true));
+            heldRightShoulder = false;
+        }
+
+        if (heldSelect)
+        {
+            AddEvent(ref events, new GamepadKeyEvent(GamepadVirtualKeys.Select, IsUp: true));
+            heldSelect = false;
+        }
+
+        if (heldDirection != GamepadDirection.None)
+        {
+            AddEvent(ref events, new GamepadKeyEvent(DirectionKey(heldDirection), IsUp: true));
+            heldDirection = GamepadDirection.None;
         }
     }
 
-    private static void EmitButtonEvents(ref List<GamepadKeyEvent>? events, Key key, bool currentlyPressed, bool wasPressed)
+    private static void EmitButtonEvents(ref List<GamepadKeyEvent>? events, Key key, bool currentlyPressed, bool wasPressed, ref bool isHeld)
     {
         if (currentlyPressed && !wasPressed)
         {
             AddEvent(ref events, new GamepadKeyEvent(key, IsUp: false));
+            isHeld = true;
         }
-        else if (!currentlyPressed && wasPressed)
+        else if (!currentlyPressed && isHeld)
         {
             AddEvent(ref events, new GamepadKeyEvent(key, IsUp: true));
+            isHeld = false;
         }
     }
 

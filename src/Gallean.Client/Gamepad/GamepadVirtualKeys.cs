@@ -13,4 +13,14 @@ internal static class GamepadVirtualKeys
     /// so the synthetic press cannot collide with real input.
     /// </summary>
     internal const Key Triangle = Key.F13;
+
+    /// <summary>
+    /// The right shoulder (R1 / RB) button. F14 is not used by any key binding or screen in the app.
+    /// </summary>
+    internal const Key RightShoulder = Key.F14;
+
+    /// <summary>
+    /// The Select / View / PlayStation touchpad button. F15 is not used by any key binding or screen in the app.
+    /// </summary>
+    internal const Key Select = Key.F15;
 }

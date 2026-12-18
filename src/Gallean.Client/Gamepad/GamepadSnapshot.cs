@@ -1,7 +1,9 @@
+using Avalonia;
+
 namespace Gallean.Client;
 
 /// <summary>
-/// A single poll of a gamepad: the currently pressed buttons and the left stick state.
+/// A single poll of a gamepad: the currently pressed buttons and stick states.
 /// </summary>
 internal readonly record struct GamepadSnapshot(
     bool A,
@@ -13,9 +15,17 @@ internal readonly record struct GamepadSnapshot(
     bool DpadLeft,
     bool DpadRight,
     int LeftStickX,
-    int LeftStickY)
+    int LeftStickY,
+    bool RightShoulder = false,
+    int RightStickX = 0,
+    int RightStickY = 0,
+    bool Select = false)
 {
-    public GamepadDirection ResolveDirection(int deadZone = 8000)
+    public const int DefaultDeadZone = 8000;
+    private const double AxisMaxValue = 32767.0;
+    private const double CursorResponseExponent = 1.5;
+
+    public GamepadDirection ResolveDirection(int deadZone = DefaultDeadZone)
     {
         if (DpadUp)
         {
@@ -53,5 +63,45 @@ internal readonly record struct GamepadSnapshot(
         }
 
         return GamepadDirection.None;
+    }
+
+    public Vector ResolvePanVector(int deadZone = DefaultDeadZone)
+    {
+        double dpadX = (DpadRight ? 1.0 : 0.0) - (DpadLeft ? 1.0 : 0.0);
+        double dpadY = (DpadDown ? 1.0 : 0.0) - (DpadUp ? 1.0 : 0.0);
+
+        if (dpadX != 0 || dpadY != 0)
+        {
+            return new Vector(dpadX, dpadY).Normalize();
+        }
+
+        return ResolveStickVector(RightStickX, RightStickY, deadZone, exponent: 1.0);
+    }
+
+    public Vector ResolveCursorVector(int deadZone = DefaultDeadZone)
+    {
+        return ResolveStickVector(LeftStickX, LeftStickY, deadZone, CursorResponseExponent);
+    }
+
+    internal static Vector ResolveStickVector(int rawX, int rawY, int deadZone, double exponent)
+    {
+        double nx = Math.Clamp(rawX / AxisMaxValue, -1.0, 1.0);
+        double ny = Math.Clamp(rawY / AxisMaxValue, -1.0, 1.0);
+        double deadZoneNormalized = deadZone / AxisMaxValue;
+        double magnitude = Math.Sqrt(nx * nx + ny * ny);
+
+        if (magnitude <= deadZoneNormalized)
+        {
+            return default;
+        }
+
+        double scaled = Math.Min((magnitude - deadZoneNormalized) / (1.0 - deadZoneNormalized), 1.0);
+
+        if (exponent != 1.0)
+        {
+            scaled = Math.Pow(scaled, exponent);
+        }
+
+        return new Vector(nx / magnitude * scaled, ny / magnitude * scaled);
     }
 }

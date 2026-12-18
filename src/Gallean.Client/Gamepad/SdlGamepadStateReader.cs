@@ -13,14 +13,19 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private const int ButtonA = 0;
     private const int ButtonB = 1;
     private const int ButtonY = 3;
+    private const int ButtonBack = 4;
     private const int ButtonStart = 6;
+    private const int ButtonRightShoulder = 10;
     private const int ButtonDpadUp = 11;
     private const int ButtonDpadDown = 12;
     private const int ButtonDpadLeft = 13;
     private const int ButtonDpadRight = 14;
+    private const int ButtonTouchpad = 20;
 
     private const int AxisLeftX = 0;
     private const int AxisLeftY = 1;
+    private const int AxisRightX = 2;
+    private const int AxisRightY = 3;
 
     private nint libraryHandle;
     private bool subSystemInitialized;
@@ -122,7 +127,11 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
                 DpadLeft: gameControllerGetButton(controller, ButtonDpadLeft) == 1,
                 DpadRight: gameControllerGetButton(controller, ButtonDpadRight) == 1,
                 LeftStickX: gameControllerGetAxis(controller, AxisLeftX),
-                LeftStickY: gameControllerGetAxis(controller, AxisLeftY));
+                LeftStickY: gameControllerGetAxis(controller, AxisLeftY),
+                RightShoulder: gameControllerGetButton(controller, ButtonRightShoulder) == 1,
+                RightStickX: gameControllerGetAxis(controller, AxisRightX),
+                RightStickY: gameControllerGetAxis(controller, AxisRightY),
+                Select: gameControllerGetButton(controller, ButtonBack) == 1 || gameControllerGetButton(controller, ButtonTouchpad) == 1);
         }
         catch
         {

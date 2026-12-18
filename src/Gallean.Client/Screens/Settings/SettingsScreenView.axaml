@@ -348,6 +348,10 @@
                   <TextBlock Text="{local:Text 'to alternate'}" Classes="caption" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" />
                 </StackPanel>
               </StackPanel>
+
+              <CheckBox IsChecked="{Binding ConfirmEndTurn}" ToolTip.Tip="{local:Text 'Ask for confirmation before ending the turn.'}">
+                <TextBlock Text="{local:Text 'Confirm end turn'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
+              </CheckBox>
             </StackPanel>
           </HeaderedContentControl>
         </Grid>

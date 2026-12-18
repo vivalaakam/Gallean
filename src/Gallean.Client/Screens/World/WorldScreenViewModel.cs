@@ -71,6 +71,7 @@ internal sealed partial class WorldScreenViewModel :
         RegisterSnapshotGatedCommands(
             SelectStackItemCommand,
             EndTurnCommand,
+            RequestEndTurnCommand,
             ActivateStackActionCommand,
             InspectStackCommand,
             ContinuePathCommand,
@@ -1005,6 +1006,30 @@ internal sealed partial class WorldScreenViewModel :
         {
             ClearSelectedAction();
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDispatchCommand))]
+    private Task RequestEndTurnAsync()
+    {
+        if (Game.Settings.ConfirmEndTurn)
+        {
+            Game.OpenScreen(new ConfirmPromptViewModel(
+                TrSpans("End turn"),
+                TrSpans("Do you want to end the current turn?"),
+                Tr("End turn"),
+                ConfirmPromptType.Primary,
+                async () =>
+                {
+                    if (EndTurnCommand.CanExecute(null))
+                    {
+                        await EndTurnCommand.ExecuteAsync(null);
+                    }
+                }));
+
+            return Task.CompletedTask;
+        }
+
+        return EndTurnAsync();
     }
 
     [RelayCommand(CanExecute = nameof(CanDispatchCommand))]
