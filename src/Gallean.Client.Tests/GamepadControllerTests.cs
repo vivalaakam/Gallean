@@ -3218,4 +3218,370 @@ public sealed class GamepadControllerTests
             },
             "Cross (A) did not execute cleric's heal on wounded ally.");
     }
+
+    [AvaloniaTest]
+    public async Task BuildingTab_GamepadCursor_OnlyNavigatesBuildingsConstructsOnCrossAndTogglesDetailsOnTriangle()
+    {
+        using CleanupList cleanupList = new();
+
+        GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            Width = 1366,
+            Height = 768
+        };
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+
+        UnitDefinition squireDef = TestHelpers.SimpleUnitDefinition("squire", maxHitpoints: 100, initiative: 40, damage: 20) with { Level = 1 };
+        UnitDefinition knightDef = TestHelpers.SimpleUnitDefinition("knight", maxHitpoints: 150, initiative: 45, damage: 30) with { Level = 2 };
+
+        WorldPlayerBuildingDefinitionId guildId = new("guild");
+        WorldPlayerBuildingDefinitionId mageTowerId = new("mage_tower");
+        WorldPlayerBuildingDefinitionId templeId = new("temple");
+        WorldPlayerBuildingDefinitionId stablesId = new("stables");
+
+        WorldPlayerBuildingDefinition guild = new(
+            Id: guildId,
+            NameTextId: new GlobalTextId("Guild"),
+            DescriptionTextId: new GlobalTextId("Guild description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Guild,
+            UnitBranch: null,
+            IsSideshow: false,
+            Level: 1,
+            Cost: new WorldResourceSet(100, 0, 0, 0, 0, 0),
+            UnitIds: []);
+        WorldPlayerBuildingDefinition mageTower = new(
+            Id: mageTowerId,
+            NameTextId: new GlobalTextId("Mage Tower"),
+            DescriptionTextId: new GlobalTextId("Mage Tower description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Spell,
+            UnitBranch: null,
+            IsSideshow: false,
+            Level: 1,
+            Cost: new WorldResourceSet(150, 0, 0, 0, 0, 0),
+            UnitIds: []);
+        WorldPlayerBuildingDefinition temple = new(
+            Id: templeId,
+            NameTextId: new GlobalTextId("Temple"),
+            DescriptionTextId: new GlobalTextId("Temple description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Heal,
+            UnitBranch: null,
+            IsSideshow: false,
+            Level: 1,
+            Cost: new WorldResourceSet(200, 0, 0, 0, 0, 0),
+            UnitIds: []);
+        WorldPlayerBuildingDefinition stables = new(
+            Id: stablesId,
+            NameTextId: new GlobalTextId("Stables"),
+            DescriptionTextId: new GlobalTextId("Stables description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Unit,
+            UnitBranch: UnitBranch.Fighter,
+            IsSideshow: false,
+            Level: 2,
+            Cost: new WorldResourceSet(120, 0, 0, 0, 0, 0),
+            UnitIds: [knightDef.Id]);
+
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0),
+            Buildings = new WorldPlayerBuildings([guildId, mageTowerId, templeId, stablesId], []),
+            Spellbook = new WorldPlayerSpellbook([], [])
+        };
+
+        LordDefinition lord = TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior) with
+        {
+            BuildingIds = [guildId, mageTowerId, templeId, stablesId]
+        };
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(lord)
+            .WithPlayer(player)
+            .WithDefinition(squireDef)
+            .WithDefinition(knightDef)
+            .WithUnitUpgrade(new UnitUpgradeDefinition(squireDef.Id, knightDef.Id, RequiredBuildingId: stablesId))
+            .WithDefinition(guild)
+            .WithDefinition(mageTower)
+            .WithDefinition(temple)
+            .WithDefinition(stables)
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        BuildingTabViewModel buildingTab = management.Tabs.OfType<BuildingTabViewModel>().First();
+        management.SelectTabCommand.Execute(buildingTab);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<BuildingTabView>().Any(), "BuildingTabView did not attach.");
+        BuildingTabView buildingView = window.GetVisualDescendants().OfType<BuildingTabView>().First();
+
+        // Connect gamepad -> first building node (non-root) is selected and details popup is enabled by default.
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        await WaitUntilAsync(() => buildingTab.SelectedBuilding is not null, "BuildingTab did not auto-select initial building for gamepad.");
+        Assert.That(buildingTab.SelectedBuilding!.BuildingId, Is.Not.Null);
+        Assert.That(buildingTab.SelectedBuilding.IsBranchRoot, Is.False);
+        Assert.That(buildingTab.IsDetailsVisible, Is.True);
+
+        Avalonia.Controls.Primitives.Popup? FindSelectedPopup() => buildingView.GetVisualDescendants()
+            .OfType<Avalonia.Controls.Primitives.Popup>()
+            .FirstOrDefault(p => ReferenceEquals(p.DataContext, buildingTab.SelectedBuilding));
+
+        await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == true, "Building details popup should be open by default.");
+        Assert.That(window.FocusManager?.GetFocusedElement(), Is.InstanceOf<Button>());
+        Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(buildingTab.SelectedBuilding));
+
+        // Navigate across buildings with D-pad -> always stays on building cells (never branch root or non-building buttons).
+        WorldPlayerBuildingDefinitionId firstId = buildingTab.SelectedBuilding.BuildingId!.Value;
+        await TapAsync(reader, Snapshot(dpadDown: true));
+        await WaitUntilAsync(
+            () => buildingTab.SelectedBuilding is { BuildingId: { } id } && id != firstId,
+            "D-pad Down did not move selection to another building.");
+        Assert.That(buildingTab.SelectedBuilding!.IsBranchRoot, Is.False);
+        Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(buildingTab.SelectedBuilding));
+
+        WorldPlayerBuildingDefinitionId secondId = buildingTab.SelectedBuilding.BuildingId!.Value;
+        await TapAsync(reader, Snapshot(dpadRight: true));
+        await WaitUntilAsync(
+            () => buildingTab.SelectedBuilding is { BuildingId: { } id } && id != secondId,
+            "D-pad Right did not move selection to another building.");
+        Assert.That(buildingTab.SelectedBuilding!.IsBranchRoot, Is.False);
+
+        // Press Triangle (Y) -> disables info popup while keeping building cursor active and navigable.
+        await TapAsync(reader, Snapshot(y: true));
+        await WaitUntilAsync(() => !buildingTab.IsDetailsVisible, "Triangle (Y) did not hide building details popup.");
+        await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == false, "Building details popup stayed open after Triangle toggle.");
+        Assert.That(buildingTab.SelectedBuilding, Is.Not.Null);
+
+        WorldPlayerBuildingDefinitionId beforeMoveId = buildingTab.SelectedBuilding!.BuildingId!.Value;
+        await TapAsync(reader, Snapshot(dpadLeft: true));
+        await WaitUntilAsync(
+            () => buildingTab.SelectedBuilding is { BuildingId: { } id } && id != beforeMoveId,
+            "D-pad Left did not move building selection while details popup was hidden.");
+        Assert.That(buildingTab.IsDetailsVisible, Is.False);
+        Assert.That(FindSelectedPopup()?.IsOpen, Is.False);
+
+        // Press Triangle (Y) again -> re-enables info popup for current building.
+        await TapAsync(reader, Snapshot(y: true));
+        await WaitUntilAsync(() => buildingTab.IsDetailsVisible, "Second Triangle (Y) press did not re-enable building details popup.");
+        await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == true, "Building details popup did not reopen after second Triangle press.");
+
+        // Press Cross (A) -> constructs currently selected building.
+        WorldPlayerBuildingDefinitionId targetBuildId = buildingTab.SelectedBuilding!.BuildingId!.Value;
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => gameModel.Snapshot.WorldState.Players[player.Id].Buildings.Acquired.Contains(targetBuildId),
+            "Cross (A) did not construct the selected building.");
+    }
+
+    [AvaloniaTest]
+    public async Task SpellbookTab_GamepadCursor_OnlyNavigatesSpellsActivatesOnCrossAndTogglesDetailsOnTriangle()
+    {
+        using CleanupList cleanupList = new();
+
+        GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            Width = 1366,
+            Height = 768
+        };
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+
+        WorldPlayerBuildingDefinitionId mageTowerId = new("mage_tower");
+        WorldPlayerBuildingDefinition mageTower = new(
+            Id: mageTowerId,
+            NameTextId: new GlobalTextId("Mage Tower"),
+            DescriptionTextId: new GlobalTextId("Mage Tower description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Spell,
+            UnitBranch: null,
+            IsSideshow: false,
+            Level: 1,
+            Cost: WorldResourceSet.Empty,
+            UnitIds: []);
+
+        WorldSpellDefinitionId healId = new("spell_a_heal");
+        WorldSpellDefinitionId blessId = new("spell_b_bless");
+        WorldSpellDefinitionId hasteId = new("spell_c_haste");
+
+        WorldSpellDefinition healSpell = new(
+            healId,
+            new GlobalTextId("Heal"),
+            new GlobalTextId("Heals stack"),
+            new GlobalTextId("+20 HP"),
+            WorldRace.Human,
+            Level: 1,
+            WorldResourceSet.Empty,
+            PurchaseCost: WorldResourceSet.Empty,
+            AreaRadius: 0,
+            new WorldRestoreMovementSpellEffect(50),
+            AiType: WorldAiSpellType.All);
+        WorldSpellDefinition blessSpell = new(
+            blessId,
+            new GlobalTextId("Bless"),
+            new GlobalTextId("Blesses stack"),
+            new GlobalTextId("+10% damage"),
+            WorldRace.Human,
+            Level: 1,
+            WorldResourceSet.Empty,
+            PurchaseCost: WorldResourceSet.Empty,
+            AreaRadius: 0,
+            new WorldRestoreMovementSpellEffect(50),
+            AiType: WorldAiSpellType.All);
+        WorldSpellDefinition hasteSpell = new(
+            hasteId,
+            new GlobalTextId("Haste"),
+            new GlobalTextId("Hastens stack"),
+            new GlobalTextId("+50% move"),
+            WorldRace.Human,
+            Level: 2,
+            WorldResourceSet.Empty,
+            PurchaseCost: WorldResourceSet.Empty,
+            AreaRadius: 0,
+            new WorldRestoreMovementSpellEffect(50),
+            AiType: WorldAiSpellType.All);
+
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 100, 0, 0, 0, 0),
+            Buildings = new WorldPlayerBuildings([mageTowerId], [mageTowerId]),
+            Spellbook = new WorldPlayerSpellbook([healId, blessId, hasteId], [])
+        };
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(mageTower)
+            .WithDefinition(healSpell)
+            .WithDefinition(blessSpell)
+            .WithDefinition(hasteSpell)
+            .WithResearchableSpell(new WorldSpellResearchCost(WorldRace.Human, healId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
+            .WithResearchableSpell(new WorldSpellResearchCost(WorldRace.Human, blessId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
+            .WithResearchableSpell(new WorldSpellResearchCost(WorldRace.Human, hasteId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        SpellbookTabViewModel spellbookTab = management.Tabs.OfType<SpellbookTabViewModel>().First();
+        management.SelectTabCommand.Execute(spellbookTab);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<SpellbookTabView>().Any(), "SpellbookTabView did not attach.");
+        SpellbookTabView spellbookView = window.GetVisualDescendants().OfType<SpellbookTabView>().First();
+
+        // Connect gamepad -> first spell tile is selected and details popup is open by default.
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        await WaitUntilAsync(() => spellbookTab.SelectedSpell?.SpellId == healId, "SpellbookTab did not auto-select first spell for gamepad.");
+        Assert.That(spellbookTab.IsDetailsVisible, Is.True);
+
+        Avalonia.Controls.Primitives.Popup? FindSelectedPopup() => spellbookView.GetVisualDescendants()
+            .OfType<Avalonia.Controls.Primitives.Popup>()
+            .FirstOrDefault(p => ReferenceEquals(p.DataContext, spellbookTab.SelectedSpell));
+
+        await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == true, "Spell details popup should be open by default.");
+        Assert.That(window.FocusManager?.GetFocusedElement(), Is.InstanceOf<Button>());
+        Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(spellbookTab.SelectedSpell));
+
+        // D-pad Right moves to second spell in Level 1; Up cannot escape to top tab bar.
+        await TapAsync(reader, Snapshot(dpadRight: true));
+        await WaitUntilAsync(() => spellbookTab.SelectedSpell?.SpellId == blessId, "D-pad Right did not move to second Level 1 spell.");
+
+        await TapAsync(reader, Snapshot(dpadUp: true));
+        await SkipFramesAsync(2);
+        Assert.That(spellbookTab.SelectedSpell?.SpellId, Is.EqualTo(blessId));
+        Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(spellbookTab.SelectedSpell));
+
+        // D-pad Down moves to Level 2 spell.
+        await TapAsync(reader, Snapshot(dpadDown: true));
+        await WaitUntilAsync(() => spellbookTab.SelectedSpell?.SpellId == hasteId, "D-pad Down did not move to Level 2 spell.");
+
+        // Press Triangle (Y) -> hides details popup while keeping spell selection active and navigable.
+        await TapAsync(reader, Snapshot(y: true));
+        await WaitUntilAsync(() => !spellbookTab.IsDetailsVisible, "Triangle (Y) did not hide spell details popup.");
+        await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == false, "Spell details popup stayed open after Triangle toggle.");
+
+        await TapAsync(reader, Snapshot(dpadUp: true));
+        await WaitUntilAsync(() => spellbookTab.SelectedSpell?.SpellId == healId, "D-pad Up did not navigate back to Level 1 while popup was hidden.");
+        Assert.That(spellbookTab.IsDetailsVisible, Is.False);
+        Assert.That(FindSelectedPopup()?.IsOpen, Is.False);
+
+        // Press Triangle (Y) again -> re-enables spell details popup.
+        await TapAsync(reader, Snapshot(y: true));
+        await WaitUntilAsync(() => spellbookTab.IsDetailsVisible, "Second Triangle (Y) press did not re-enable spell details popup.");
+        await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == true, "Spell details popup did not reopen after second Triangle press.");
+
+        // Press Cross (A) -> researches selected spell and keeps cursor on it (now Known).
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => gameModel.Snapshot.WorldState.Players[player.Id].Spellbook.Acquired.Contains(healId),
+            "Cross (A) did not research the selected spell.");
+        Assert.That(spellbookTab.SelectedSpell?.SpellId, Is.EqualTo(healId));
+        Assert.That(spellbookTab.SelectedSpell?.Type, Is.EqualTo(SpellbookItemType.Known));
+    }
 }

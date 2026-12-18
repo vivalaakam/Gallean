@@ -8,6 +8,7 @@ namespace Gallean.Client;
 internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
 {
     private WorldSpellDefinitionId? selectedSpellId;
+    private bool isGamepadConnected;
 
     public SpellbookTabViewModel(GameModel gameModel, GameViewModel gameViewModel, ManagementScreenViewModel screen)
         : base(gameModel, gameViewModel)
@@ -44,6 +45,9 @@ internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
     [ObservableProperty]
     public partial string ResearchedCountText { get; private set; } = string.Empty;
 
+    [ObservableProperty]
+    public partial bool IsDetailsVisible { get; private set; } = true;
+
     public async Task ConstructAsync(SpellbookBuildingViewModel building)
     {
         if (await TryDispatchWorldActionAsync(new WorldConstructBuildingCommand(ViewPlayerId, building.BuildingId)))
@@ -58,6 +62,139 @@ internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
     protected override void OnSnapshotChanged(GameSnapshot current)
     {
         RefreshView();
+    }
+
+    protected override void OnSelectionChanged(bool isSelected)
+    {
+        if (isSelected)
+        {
+            EnsureGamepadSelection();
+        }
+    }
+
+    public void SetGamepadConnected(bool connected)
+    {
+        if (isGamepadConnected == connected)
+        {
+            return;
+        }
+
+        isGamepadConnected = connected;
+
+        if (connected)
+        {
+            EnsureGamepadSelection();
+        }
+    }
+
+    public void ToggleDetails()
+    {
+        IsDetailsVisible = !IsDetailsVisible;
+    }
+
+    public void SelectGamepadSpell(SpellbookItemViewModel spell)
+    {
+        selectedSpellId = spell.SpellId;
+
+        ApplySelection();
+    }
+
+    public void MoveGamepadSelection(Avalonia.Input.Key direction)
+    {
+        if (Levels.Count == 0)
+        {
+            return;
+        }
+
+        int currentLevelIndex = -1;
+        int currentSpellIndex = -1;
+
+        if (SelectedSpell is not null)
+        {
+            for (int levelIndex = 0; levelIndex < Levels.Count; levelIndex++)
+            {
+                IReadOnlyList<SpellbookItemViewModel> spells = Levels[levelIndex].Spells;
+
+                for (int spellIndex = 0; spellIndex < spells.Count; spellIndex++)
+                {
+                    if (ReferenceEquals(spells[spellIndex], SelectedSpell))
+                    {
+                        currentLevelIndex = levelIndex;
+                        currentSpellIndex = spellIndex;
+                        break;
+                    }
+                }
+
+                if (currentLevelIndex >= 0)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (currentLevelIndex < 0)
+        {
+            if (FindFirstSpell() is { } first)
+            {
+                SelectGamepadSpell(first);
+            }
+
+            return;
+        }
+
+        SpellbookItemViewModel? next = null;
+
+        switch (direction)
+        {
+            case Avalonia.Input.Key.Left:
+                if (currentSpellIndex > 0)
+                {
+                    next = Levels[currentLevelIndex].Spells[currentSpellIndex - 1];
+                }
+
+                break;
+
+            case Avalonia.Input.Key.Right:
+                if (currentSpellIndex + 1 < Levels[currentLevelIndex].Spells.Count)
+                {
+                    next = Levels[currentLevelIndex].Spells[currentSpellIndex + 1];
+                }
+
+                break;
+
+            case Avalonia.Input.Key.Up:
+                for (int levelIndex = currentLevelIndex - 1; levelIndex >= 0; levelIndex--)
+                {
+                    IReadOnlyList<SpellbookItemViewModel> spells = Levels[levelIndex].Spells;
+
+                    if (spells.Count > 0)
+                    {
+                        next = spells[Math.Min(currentSpellIndex, spells.Count - 1)];
+                        break;
+                    }
+                }
+
+                break;
+
+            case Avalonia.Input.Key.Down:
+                for (int levelIndex = currentLevelIndex + 1; levelIndex < Levels.Count; levelIndex++)
+                {
+                    IReadOnlyList<SpellbookItemViewModel> spells = Levels[levelIndex].Spells;
+
+                    if (spells.Count > 0)
+                    {
+                        next = spells[Math.Min(currentSpellIndex, spells.Count - 1)];
+                        break;
+                    }
+                }
+
+                break;
+        }
+
+        if (next is not null)
+        {
+            SelectGamepadSpell(next);
+        }
     }
 
     protected override void OnDispose()
@@ -86,6 +223,7 @@ internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
     private void SelectSpell(SpellbookItemViewModel spell)
     {
         selectedSpellId = spell.SpellId;
+        IsDetailsVisible = true;
 
         ApplySelection();
     }
@@ -172,7 +310,7 @@ internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
     {
         if (await TryDispatchWorldActionAsync(new WorldResearchSpellCommand(ViewPlayerId, item.SpellId)))
         {
-            selectedSpellId = null;
+            selectedSpellId = isGamepadConnected ? item.SpellId : null;
 
             Game.PlaySound(new AssetSoundKey.SpellResearch { ModId = GameModel.ModId });
         }
@@ -196,6 +334,11 @@ internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
     {
         SpellbookItemViewModel? selected = FindItem(selectedSpellId);
 
+        if (selected is null && isGamepadConnected && IsSelected)
+        {
+            selected = FindFirstSpell();
+        }
+
         foreach (SpellbookLevelViewModel level in Levels)
         {
             foreach (SpellbookItemViewModel item in level.Spells)
@@ -206,6 +349,29 @@ internal sealed partial class SpellbookTabViewModel : ManagementTabViewModel
 
         SelectedSpell = selected;
         selectedSpellId = selected?.SpellId;
+    }
+
+    private void EnsureGamepadSelection()
+    {
+        if (!isGamepadConnected || !IsSelected || SelectedSpell is not null)
+        {
+            return;
+        }
+
+        ApplySelection();
+    }
+
+    private SpellbookItemViewModel? FindFirstSpell()
+    {
+        foreach (SpellbookLevelViewModel level in Levels)
+        {
+            if (level.Spells.Count > 0)
+            {
+                return level.Spells[0];
+            }
+        }
+
+        return null;
     }
 
     private SpellbookItemViewModel? FindItem(WorldSpellDefinitionId? spellId)
