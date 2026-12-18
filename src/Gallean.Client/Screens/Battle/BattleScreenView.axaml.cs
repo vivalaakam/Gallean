@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -13,6 +14,9 @@ internal sealed partial class BattleScreenView : UserControl
     private const double ItemDetailsGap = 12;
     private const double UnitDetailsGap = 16;
 
+    private BattleScreenViewModel? subscribedViewModel;
+    private IDisposable? topLevelKeyDownSubscription;
+
     public BattleScreenView()
     {
         InitializeComponent();
@@ -23,7 +27,108 @@ internal sealed partial class BattleScreenView : UserControl
         Battlefield.AddHandler(PointerCaptureLostEvent, OnBattlefieldPointerCaptureLost, RoutingStrategies.Bubble, true);
     }
 
+    private BattleScreenViewModel? CurrentViewModel => DataContext as BattleScreenViewModel;
     private BattleScreenViewModel ViewModel => (BattleScreenViewModel)DataContext!;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+
+        if (subscribedViewModel is not null)
+        {
+            subscribedViewModel.SetGamepadConnected(false);
+            subscribedViewModel = null;
+        }
+
+        if (CurrentViewModel is { } viewModel)
+        {
+            subscribedViewModel = viewModel;
+            viewModel.SetGamepadConnected(GamepadScope.GetIsConnected(this));
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        TopLevel? topLevel = TopLevel.GetTopLevel(this);
+
+        if (topLevel is not null)
+        {
+            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
+        }
+
+        CurrentViewModel?.SetGamepadConnected(GamepadScope.GetIsConnected(this));
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+
+        topLevelKeyDownSubscription?.Dispose();
+        topLevelKeyDownSubscription = null;
+        CurrentViewModel?.SetGamepadConnected(false);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == GamepadScope.IsConnectedProperty)
+        {
+            CurrentViewModel?.SetGamepadConnected(GamepadScope.GetIsConnected(this));
+        }
+    }
+
+    private void OnKeyDownTunnel(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled ||
+            e.KeyDeviceType != KeyDeviceType.Gamepad ||
+            DataContext is not BattleScreenViewModel viewModel ||
+            !ReferenceEquals(viewModel.Game.TopScreen, viewModel) ||
+            viewModel.TransitionState is not null ||
+            viewModel.IsBattleOver)
+        {
+            return;
+        }
+
+        if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right)
+        {
+            viewModel.MoveGamepadTarget(e.Key);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            viewModel.InvokeGamepadTargetAsync().FileAndForget();
+            e.Handled = true;
+            return;
+        }
+
+        ICommand? command = e.Key switch
+        {
+            GamepadVirtualKeys.LeftTriggerX => viewModel.ToggleAutoBattleCommand,
+            GamepadVirtualKeys.LeftTriggerY => viewModel.AutoResolveCommand,
+            GamepadVirtualKeys.LeftTriggerB => viewModel.OpenLogCommand,
+            GamepadVirtualKeys.LeftTriggerA => viewModel.SwitchSidesCommand,
+            GamepadVirtualKeys.RightTriggerX => viewModel.DefendCommand,
+            GamepadVirtualKeys.RightTriggerY => viewModel.WaitCommand,
+            GamepadVirtualKeys.RightTriggerB => viewModel.SkipCommand,
+            GamepadVirtualKeys.RightTriggerA => viewModel.RetreatCommand,
+            _ => null
+        };
+
+        if (command is not null)
+        {
+            if (command.CanExecute(null))
+            {
+                command.Execute(null);
+            }
+
+            e.Handled = true;
+        }
+    }
 
     private void OnBattlefieldPointerPressed(object? sender, PointerPressedEventArgs e)
     {

@@ -17,14 +17,18 @@
                Foreground="{StaticResource PrimaryTextBrush}"
                TextWrapping="Wrap"
                TextAlignment="Center" />
-    <Button Content="{local:Text 'Hire leader'}"
-            Classes="pill"
+    <Button Classes="pill"
             local:PlateChrome.TextureSeed="3"
             Command="{Binding HireCommand}"
             HorizontalAlignment="Center"
             Height="28"
             Padding="14,0"
-            FontSize="{StaticResource FontSizeSm}" />
+            FontSize="{StaticResource FontSizeSm}">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="{local:Text 'Hire leader'}" VerticalAlignment="Center" />
+        <local:GamepadHint Chord="RightTrigger" Button="A" IconSize="18" />
+      </StackPanel>
+    </Button>
   </StackPanel>
 
 </UserControl>

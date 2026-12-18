@@ -299,7 +299,10 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void OpenExitPrompt()
     {
-        OpenScreen(new ExitPromptViewModel(this));
+        if (TopScreen is not ExitPromptViewModel)
+        {
+            OpenScreen(new ExitPromptViewModel(this));
+        }
     }
 
     [RelayCommand]

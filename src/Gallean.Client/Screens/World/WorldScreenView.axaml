@@ -90,25 +90,34 @@
                   Margin="14,10,0,0">
         <local:HotkeyHint Text="{local:Text 'C'}">
           <Button Classes="pill primary" Command="{Binding OpenCapitalCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <local:IconVisual Moniker="Capital" />
-              <local:HotkeyLabel Text="{local:Text 'Capital'}" Hotkey="C" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <local:IconVisual Moniker="Capital" />
+                <local:HotkeyLabel Text="{local:Text 'Capital'}" Hotkey="C" />
+              </StackPanel>
+              <local:GamepadHint Chord="LeftTrigger" Button="X" IconSize="18" />
             </StackPanel>
           </Button>
         </local:HotkeyHint>
         <local:HotkeyHint Text="{local:Text 'B'}">
           <Button Classes="pill" local:PlateChrome.TextureSeed="2" Command="{Binding OpenSpellbookCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <local:IconVisual Moniker="Spellbook" />
-              <local:HotkeyLabel Text="{local:Text 'Spellbook'}" Hotkey="B" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <local:IconVisual Moniker="Spellbook" />
+                <local:HotkeyLabel Text="{local:Text 'Spellbook'}" Hotkey="B" />
+              </StackPanel>
+              <local:GamepadHint Chord="LeftTrigger" Button="Y" IconSize="18" />
             </StackPanel>
           </Button>
         </local:HotkeyHint>
         <local:HotkeyHint Text="{local:Text 'U'}">
           <Button Classes="pill" local:PlateChrome.TextureSeed="3" Command="{Binding OpenQuestCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <local:IconVisual Moniker="Quest" />
-              <local:HotkeyLabel Text="{local:Text 'Quest'}" Hotkey="U" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <local:IconVisual Moniker="Quest" />
+                <local:HotkeyLabel Text="{local:Text 'Quest'}" Hotkey="U" />
+              </StackPanel>
+              <local:GamepadHint Chord="LeftTrigger" Button="B" IconSize="18" />
             </StackPanel>
           </Button>
         </local:HotkeyHint>
@@ -375,13 +384,22 @@
                       <DataTemplate x:DataType="local:WorldStackActionItemViewModel">
                         <Panel x:Name="ActionSlot" Background="Transparent">
                           <local:HotkeyHint Text="{Binding Hotkey}">
-                            <Button Classes="socket world card"
+                            <Button x:Name="StackActionButton"
+                                    Classes="socket world card"
                                     Classes.highlighted="{Binding IsHighlighted}"
                                     Command="{Binding #Screen.((local:WorldScreenViewModel)DataContext).ActivateStackActionCommand}"
                                     CommandParameter="{Binding Action}">
                               <local:IconVisual Moniker="{Binding Icon}" />
                             </Button>
                           </local:HotkeyHint>
+                          <local:GamepadHint Chord="{Binding GamepadChord}"
+                                             Button="{Binding GamepadButton}"
+                                             IconSize="14"
+                                             LeadingSpacing="0"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Bottom"
+                                             Margin="0,0,0,-7"
+                                             IsEnabled="{Binding #StackActionButton.IsEffectivelyEnabled}" />
                           <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #ActionSlot.IsPointerOver}">
                             <StackPanel Classes="world-caption">
                               <local:OutlinedTextBlock Classes="world-caption" Text="{Binding Label}" />
@@ -403,6 +421,14 @@
                           <local:IconVisual Moniker="Stack" />
                         </Button>
                       </local:HotkeyHint>
+                      <local:GamepadHint Chord="RightTrigger"
+                                         Button="Y"
+                                         IconSize="14"
+                                         LeadingSpacing="0"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom"
+                                         Margin="0,0,0,-7"
+                                         IsEnabled="{Binding #InspectButton.IsEffectivelyEnabled}" />
                       <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #InspectButton.IsPointerOver}">
                         <StackPanel Classes="world-caption">
                           <local:OutlinedTextBlock Classes="world-caption" Text="{local:Text 'Inspect'}" />
@@ -420,6 +446,14 @@
                           <local:IconVisual Moniker="ChevronsRight" />
                         </Button>
                       </local:HotkeyHint>
+                      <local:GamepadHint Chord="RightTrigger"
+                                         Button="A"
+                                         IconSize="14"
+                                         LeadingSpacing="0"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom"
+                                         Margin="0,0,0,-7"
+                                         IsEnabled="{Binding #ContinueButton.IsEffectivelyEnabled}" />
                       <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #ContinueButton.IsPointerOver}">
                         <StackPanel Classes="world-caption">
                           <local:OutlinedTextBlock Classes="world-caption" Text="{local:Text 'Continue'}" />
@@ -437,6 +471,14 @@
                           <local:IconVisual Moniker="Check" />
                         </Button>
                       </local:HotkeyHint>
+                      <local:GamepadHint Chord="RightTrigger"
+                                         Button="B"
+                                         IconSize="14"
+                                         LeadingSpacing="0"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom"
+                                         Margin="0,0,0,-7"
+                                         IsEnabled="{Binding #FinishButton.IsEffectivelyEnabled}" />
                       <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #FinishButton.IsPointerOver}">
                         <StackPanel Classes="world-caption">
                           <local:OutlinedTextBlock Classes="world-caption" Text="{local:Text 'Done'}" />

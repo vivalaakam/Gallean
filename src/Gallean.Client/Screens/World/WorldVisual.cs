@@ -33,6 +33,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
     private WorldScreenSnapshotWorker snapshotWorker = null!;
     private WorldCamera camera = null!;
     private Point? panAnchor;
+    private Vector gamepadPanDirection;
     private CleanupList? cleanupList;
     private bool redrawRequested = true;
     private bool lastFrameDidRedraw;
@@ -120,6 +121,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
         cleanupList = null;
 
         pressedKeys.Clear();
+        gamepadPanDirection = default;
         scrollHelper.HandleInputReleased();
         ambientSoundController.Stop();
     }
@@ -160,11 +162,24 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
         }
     }
 
+    internal void SetGamepadPanDirection(Vector direction)
+    {
+        if (direction != gamepadPanDirection)
+        {
+            gamepadPanDirection = direction;
+
+            if (direction is not { X: 0, Y: 0 })
+            {
+                scrollHelper.HandlePointerExited();
+            }
+        }
+    }
+
     private void OnTopLevelPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         if (ViewModel.IsActive)
         {
-            IRelayCommand[] commands = GetHotkeyCommands(e.Key, e.KeyModifiers);
+            IRelayCommand[] commands = GetHotkeyCommands(e.Key, e.KeyModifiers, e.KeyDeviceType);
 
             if (commands.Length > 0)
             {
@@ -173,13 +188,13 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
 
                 e.Handled = true;
             }
-            else if (GetHotkeyStackIndex(e.Key, e.KeyModifiers) is { } stackIndex)
+            else if (e.KeyDeviceType != KeyDeviceType.Gamepad && GetHotkeyStackIndex(e.Key, e.KeyModifiers) is { } stackIndex)
             {
                 SelectStackItem(stackIndex);
 
                 e.Handled = true;
             }
-            else if (GetHotkeyStackAction(e.Key, e.KeyModifiers) is { } matches)
+            else if (GetHotkeyStackAction(e.Key, e.KeyModifiers, e.KeyDeviceType) is { } matches)
             {
                 ActivateStackAction(matches);
 
@@ -217,8 +232,25 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
         }
     }
 
-    private IRelayCommand[] GetHotkeyCommands(Key key, KeyModifiers modifiers)
+    private IRelayCommand[] GetHotkeyCommands(Key key, KeyModifiers modifiers, KeyDeviceType deviceType)
     {
+        if (deviceType == KeyDeviceType.Gamepad)
+        {
+            return (key, modifiers) switch
+            {
+                (GamepadVirtualKeys.LeftShoulder, KeyModifiers.None) => [ViewModel.SelectPreviousStackCommand],
+                (GamepadVirtualKeys.RightShoulder, KeyModifiers.None) => [ViewModel.SelectNextStackCommand],
+                (GamepadVirtualKeys.Select, KeyModifiers.None) => [ViewModel.RequestEndTurnCommand],
+                (GamepadVirtualKeys.LeftTriggerX, KeyModifiers.None) => [ViewModel.OpenCapitalCommand],
+                (GamepadVirtualKeys.LeftTriggerY, KeyModifiers.None) => [ViewModel.OpenSpellbookCommand],
+                (GamepadVirtualKeys.LeftTriggerB, KeyModifiers.None) => [ViewModel.OpenQuestCommand],
+                (GamepadVirtualKeys.RightTriggerA, KeyModifiers.None) => [ViewModel.ContinuePathCommand],
+                (GamepadVirtualKeys.RightTriggerB, KeyModifiers.None) => [ViewModel.FinishStackCommand],
+                (GamepadVirtualKeys.RightTriggerY, KeyModifiers.None) => [ViewModel.InspectStackCommand],
+                _ => []
+            };
+        }
+
         return (key, modifiers) switch
         {
             (Key.Tab or Key.N, KeyModifiers.Shift) => [ViewModel.SelectPreviousStackCommand],
@@ -237,8 +269,17 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
         };
     }
 
-    private static Func<WorldStackAction, bool>? GetHotkeyStackAction(Key key, KeyModifiers modifiers)
+    private static Func<WorldStackAction, bool>? GetHotkeyStackAction(Key key, KeyModifiers modifiers, KeyDeviceType deviceType)
     {
+        if (deviceType == KeyDeviceType.Gamepad)
+        {
+            return (key, modifiers) switch
+            {
+                (GamepadVirtualKeys.RightTriggerX, KeyModifiers.None) => action => action is WorldStackAction.Exchange,
+                _ => null
+            };
+        }
+
         return (key, modifiers) switch
         {
             (Key.X, KeyModifiers.None) => action => action is WorldStackAction.Exchange,
@@ -304,6 +345,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
     private void ReleaseInput()
     {
         pressedKeys.Clear();
+        gamepadPanDirection = default;
         scrollHelper.HandleInputReleased();
         panAnchor = null;
 
@@ -416,6 +458,11 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
 
     private void OnTopLevelPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (GamepadPointerController.IsDispatching)
+        {
+            return;
+        }
+
         Point position = e.GetPosition(this);
         Rect interfaceRect = new Rect(Bounds.Size).Deflate(InterfaceScrollMargin);
 
@@ -596,6 +643,13 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
     private bool UpdateCamera(TimeSpan delta)
     {
         Vector direction = GetKeyboardPanDirection();
+        bool normalize = true;
+
+        if (direction is { X: 0, Y: 0 } && gamepadPanDirection is not { X: 0, Y: 0 })
+        {
+            direction = gamepadPanDirection;
+            normalize = false;
+        }
 
         if (direction is { X: 0, Y: 0 })
         {
@@ -606,8 +660,8 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
 
         if (direction is not { X: 0, Y: 0 })
         {
-            Vector normalized = direction.Normalize();
-            moved = camera.PanBy(normalized * (CameraSpeed * delta.TotalSeconds / camera.Zoom));
+            Vector velocity = normalize ? direction.Normalize() : direction;
+            moved = camera.PanBy(velocity * (CameraSpeed * delta.TotalSeconds / camera.Zoom));
         }
 
         return camera.Animate(delta) || moved;

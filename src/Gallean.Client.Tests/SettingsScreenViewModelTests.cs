@@ -356,4 +356,24 @@ public sealed class SettingsScreenViewModelTests
             await new GameSettingsStore(sb.GetPath("config")).TryLoadAsync(),
             Is.EqualTo(GameSettings.Create(70, 70, false, 100, 5, 10, BattleSpeed.Normal, UiSize.Normal, true, MovementSpeed.Normal, null, null, BattlePosition.Left, true, true, true)));
     }
+
+    [Test]
+    public async Task ChangeConfirmEndTurnTest()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        using GameViewModel gameViewModel = await CreateGameAsync(new TestAudioPlayer(), sb);
+
+        gameViewModel.OpenSettingsCommand.Execute(null);
+
+        SettingsScreenViewModel screen = Assert.IsOfType<SettingsScreenViewModel>(gameViewModel.TopScreen);
+        Assert.That(screen.ConfirmEndTurn, Is.True);
+
+        screen.ConfirmEndTurn = false;
+
+        Assert.That(gameViewModel.Settings, Is.EqualTo(GameSettings.Create(70, 70, false, 100, 5, 10, BattleSpeed.Normal, UiSize.Normal, true, MovementSpeed.Normal, null, null, BattlePosition.Left, true, true, false, confirmEndTurn: false)));
+        Assert.That(
+            await new GameSettingsStore(sb.GetPath("config")).TryLoadAsync(),
+            Is.EqualTo(GameSettings.Create(70, 70, false, 100, 5, 10, BattleSpeed.Normal, UiSize.Normal, true, MovementSpeed.Normal, null, null, BattlePosition.Left, true, true, false, confirmEndTurn: false)));
+    }
 }
