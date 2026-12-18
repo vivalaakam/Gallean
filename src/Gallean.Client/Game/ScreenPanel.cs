@@ -15,6 +15,16 @@ internal sealed partial class ScreenPanel : Panel
 {
     private readonly Dictionary<Control, AbstractScreenViewModel> screens = [];
 
+    public ScreenPanel()
+    {
+        // Directional (XYFocus) search walks up from the focused element to the highest
+        // ancestor that allows the input device. Stopping the walk at the screen host keeps
+        // the search inside the topmost screen, so controls on screens stacked below (which
+        // stay visible under translucent backgrounds) can never receive focus or draw their
+        // focus adorners over the current screen.
+        XYFocus.SetNavigationModes(this, XYFocusNavigationModes.Disabled);
+    }
+
     [GeneratedAttachedProperty(DefaultValue = true, Inherits = true)]
     public static partial bool GetIsTopmost(Control control);
 
@@ -127,6 +137,14 @@ internal sealed partial class ScreenPanel : Panel
             }
 
             KeyboardNavigation.SetTabNavigation(child, navigationMode);
+
+            // Re-enable the default directional modes explicitly on the topmost screen so it
+            // does not inherit the host's Disabled value, and disable the rest of the stack.
+            XYFocus.SetNavigationModes(
+                child,
+                isTopmost
+                    ? XYFocusNavigationModes.Gamepad | XYFocusNavigationModes.Remote
+                    : XYFocusNavigationModes.Disabled);
         }
     }
 }

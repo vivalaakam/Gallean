@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Gallean.Configuration;
 
@@ -32,6 +33,7 @@ internal sealed partial class GameView : Window
         PositionChanged += OnPositionChanged;
         Resized += OnResized;
         Deactivated += OnDeactivated;
+        ScreenHost.ContainerPrepared += OnScreenContainerPrepared;
 
         AddHandler(KeyDownEvent, OnHintsKeyDown, RoutingStrategies.Tunnel, true);
         AddHandler(KeyUpEvent, OnHintsKeyUp, RoutingStrategies.Tunnel, true);
@@ -98,6 +100,7 @@ internal sealed partial class GameView : Window
         PositionChanged -= OnPositionChanged;
         Resized -= OnResized;
         Deactivated -= OnDeactivated;
+        ScreenHost.ContainerPrepared -= OnScreenContainerPrepared;
 
         base.OnClosed(e);
     }
@@ -160,13 +163,16 @@ internal sealed partial class GameView : Window
             }
         }
 
-        foreach (KeyBinding binding in KeyBindings)
+        if (e.KeyDeviceType == KeyDeviceType.Gamepad)
         {
-            binding.TryHandle(e);
-
-            if (e.Handled)
+            foreach (KeyBinding binding in KeyBindings)
             {
-                return;
+                binding.TryHandle(e);
+
+                if (e.Handled)
+                {
+                    return;
+                }
             }
         }
     }
@@ -187,6 +193,7 @@ internal sealed partial class GameView : Window
         else if (e.Property == TopScreenProperty)
         {
             FocusTopScreen();
+            Dispatcher.UIThread.Post(FocusTopScreenIfUnfocused, DispatcherPriority.Loaded);
         }
         else if (e.Property == LanguageProperty)
         {
@@ -486,18 +493,33 @@ internal sealed partial class GameView : Window
         }
     }
 
+    private void OnScreenContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(FocusTopScreenIfUnfocused, DispatcherPriority.Loaded);
+    }
+
+    private void FocusTopScreenIfUnfocused()
+    {
+        Visual? root = GetTopScreenRoot();
+
+        if (root is null)
+        {
+            return;
+        }
+
+        if (FocusManager?.GetFocusedElement() is Visual focused &&
+            !ReferenceEquals(focused, root) &&
+            root.IsVisualAncestorOf(focused))
+        {
+            return;
+        }
+
+        FocusFirstFocusable(root);
+    }
+
     private void FocusTopScreen()
     {
-        if (TopScreen is not null)
-        {
-            Control? container = ScreenHost.ContainerFromItem(TopScreen);
-
-            if (container is ContentPresenter presenter)
-            {
-                presenter.ApplyTemplate();
-                FocusFirstFocusable(presenter.Child);
-            }
-        }
+        FocusFirstFocusable(GetTopScreenRoot());
     }
 
     /// <summary>
@@ -523,32 +545,86 @@ internal sealed partial class GameView : Window
     }
 
     /// <summary>
-    /// Focuses the first visible, focusable control inside the given screen root.
+    /// Focuses the explicitly designated initial control (via <see cref="GamepadFocus.IsInitialProperty"/>)
+    /// or the first visible, enabled, tab-stop focusable control inside the given screen root.
     /// Falls back to the root itself when the screen has no focusable descendants.
+    /// Returns <see langword="true"/> if a descendant was focused, or <see langword="false"/> on fallback.
     /// </summary>
-    internal static void FocusFirstFocusable(Visual? root)
+    internal static bool FocusFirstFocusable(Visual? root)
     {
         if (root is null)
         {
-            return;
+            return false;
         }
+
+        IInputElement? firstCandidate = null;
 
         foreach (Visual child in root.GetVisualDescendants())
         {
-            if (child is not IInputElement input)
+            if (child is Control control &&
+                control.IsEffectivelyVisible &&
+                control.IsEffectivelyEnabled &&
+                GamepadFocus.GetIsInitial(control))
             {
-                continue;
+                if (TryFocusTarget(control))
+                {
+                    return true;
+                }
             }
 
-            if (!input.IsEffectivelyVisible || !input.Focusable || !input.IsEffectivelyEnabled)
+            if (firstCandidate is null &&
+                child is IInputElement input &&
+                input.IsEffectivelyVisible &&
+                input.Focusable &&
+                input.IsEffectivelyEnabled &&
+                (child is not InputElement element || KeyboardNavigation.GetIsTabStop(element)))
             {
-                continue;
+                firstCandidate = input;
             }
+        }
 
-            input.Focus();
-            return;
+        if (firstCandidate is not null)
+        {
+            firstCandidate.Focus();
+            return true;
         }
 
         (root as IInputElement)?.Focus();
+        return false;
+
+        static bool TryFocusTarget(Control target)
+        {
+            if (target.Focusable)
+            {
+                target.Focus();
+                return true;
+            }
+
+            if (target is SelectingItemsControl selecting &&
+                selecting.SelectedIndex >= 0 &&
+                selecting.ContainerFromIndex(selecting.SelectedIndex) is IInputElement selectedContainer &&
+                selectedContainer.IsEffectivelyVisible &&
+                selectedContainer.Focusable &&
+                selectedContainer.IsEffectivelyEnabled)
+            {
+                selectedContainer.Focus();
+                return true;
+            }
+
+            foreach (Visual descendant in target.GetVisualDescendants())
+            {
+                if (descendant is IInputElement input &&
+                    input.IsEffectivelyVisible &&
+                    input.Focusable &&
+                    input.IsEffectivelyEnabled &&
+                    (descendant is not InputElement element || KeyboardNavigation.GetIsTabStop(element)))
+                {
+                    input.Focus();
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }

@@ -120,11 +120,15 @@ internal sealed class App(ILog log, GCMemoryInfo memoryInfo) : Application
         AudioScope.SetAudio(gameView, audioPlayer);
 
         SdlGamepadStateReader gamepadReader = new();
-        cleanupList.Add(new GamepadController(gameView, gamepadReader, log));
 
         if (gamepadReader.InitializationError is not null)
         {
-            log.Write($"Gamepad disabled: {gamepadReader.InitializationError}");
+            log.Error("Gamepad disabled.", gamepadReader.InitializationError);
+            gamepadReader.Dispose();
+        }
+        else
+        {
+            cleanupList.Add(new GamepadController(gameView, gamepadReader, log));
         }
 
         desktop.MainWindow = gameView;

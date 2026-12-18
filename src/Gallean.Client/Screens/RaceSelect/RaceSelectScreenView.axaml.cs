@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -11,15 +10,13 @@ internal sealed partial class RaceSelectScreenView : UserControl
     public RaceSelectScreenView()
     {
         AvaloniaXamlLoader.Load(this);
-        AddHandler(InputElement.KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel, true);
+        AddHandler(InputElement.KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
     }
-
-    private RaceSelectScreenViewModel ViewModel => (RaceSelectScreenViewModel)DataContext!;
 
     private void OnKeyDownTunnel(object? sender, KeyEventArgs e)
     {
         // Gamepad-only mapping; real keyboard and mouse input keeps the default behavior.
-        if (e.KeyDeviceType != KeyDeviceType.Gamepad)
+        if (e.Handled || e.KeyDeviceType != KeyDeviceType.Gamepad || DataContext is not RaceSelectScreenViewModel viewModel)
         {
             return;
         }
@@ -29,9 +26,9 @@ internal sealed partial class RaceSelectScreenView : UserControl
         // Next) or the player type combo box has focus, A is left to that control instead.
         if (e.Key == Key.Enter && e.Source is not Button and not ComboBox)
         {
-            if (ViewModel.NextCommand.CanExecute(null))
+            if (viewModel.NextCommand.CanExecute(null))
             {
-                ViewModel.NextCommand.Execute(null);
+                viewModel.NextCommand.Execute(null);
                 e.Handled = true;
             }
         }
@@ -40,9 +37,9 @@ internal sealed partial class RaceSelectScreenView : UserControl
         // target even when focus lags behind it (e.g. the D-pad overshot the list onto a button
         // and focus returned to a different row). When a button has focus, arrows are left to
         // focus navigation.
-        else if ((e.Key is Key.Left or Key.Right) && e.Source is not Button && ViewModel.SelectedRace is { } race)
+        else if ((e.Key is Key.Left or Key.Right) && e.Source is not Button && viewModel.SelectedRace is { } race)
         {
-            ViewModel.CyclePlayerType(race, e.Key == Key.Right ? 1 : -1);
+            race.CyclePlayerType(e.Key == Key.Right ? 1 : -1);
             e.Handled = true;
         }
     }
