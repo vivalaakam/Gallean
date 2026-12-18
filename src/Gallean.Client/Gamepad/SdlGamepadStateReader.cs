@@ -12,9 +12,11 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
     private const int ButtonA = 0;
     private const int ButtonB = 1;
+    private const int ButtonX = 2;
     private const int ButtonY = 3;
     private const int ButtonBack = 4;
     private const int ButtonStart = 6;
+    private const int ButtonLeftShoulder = 9;
     private const int ButtonRightShoulder = 10;
     private const int ButtonDpadUp = 11;
     private const int ButtonDpadDown = 12;
@@ -26,6 +28,13 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private const int AxisLeftY = 1;
     private const int AxisRightX = 2;
     private const int AxisRightY = 3;
+    private const int AxisTriggerLeft = 4;
+    private const int AxisTriggerRight = 5;
+    private const int TriggerDeadZone = 8000;
+
+    private const int ControllerTypePs3 = 3;
+    private const int ControllerTypePs4 = 4;
+    private const int ControllerTypePs5 = 7;
 
     private nint libraryHandle;
     private bool subSystemInitialized;
@@ -41,6 +50,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private delegate* unmanaged[Cdecl]<nint, int> gameControllerGetAttached;
     private delegate* unmanaged[Cdecl]<nint, int, byte> gameControllerGetButton;
     private delegate* unmanaged[Cdecl]<nint, int, short> gameControllerGetAxis;
+    private delegate* unmanaged[Cdecl]<nint, int> gameControllerGetType;
 
     private nint controller;
     private bool attached;
@@ -62,6 +72,11 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             gameControllerGetAttached = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerGetAttached");
             gameControllerGetButton = (delegate* unmanaged[Cdecl]<nint, int, byte>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerGetButton");
             gameControllerGetAxis = (delegate* unmanaged[Cdecl]<nint, int, short>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerGetAxis");
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_GameControllerGetType", out nint getTypeExport))
+            {
+                gameControllerGetType = (delegate* unmanaged[Cdecl]<nint, int>)getTypeExport;
+            }
 
             int initResult = initSubSystem(SdlInitGameController);
 
@@ -131,12 +146,29 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
                 RightShoulder: gameControllerGetButton(controller, ButtonRightShoulder) == 1,
                 RightStickX: gameControllerGetAxis(controller, AxisRightX),
                 RightStickY: gameControllerGetAxis(controller, AxisRightY),
-                Select: gameControllerGetButton(controller, ButtonBack) == 1 || gameControllerGetButton(controller, ButtonTouchpad) == 1);
+                Select: gameControllerGetButton(controller, ButtonBack) == 1 || gameControllerGetButton(controller, ButtonTouchpad) == 1,
+                LeftShoulder: gameControllerGetButton(controller, ButtonLeftShoulder) == 1,
+                X: gameControllerGetButton(controller, ButtonX) == 1,
+                LeftTrigger: gameControllerGetAxis(controller, AxisTriggerLeft) > TriggerDeadZone,
+                GlyphStyle: ResolveGlyphStyle(),
+                RightTrigger: gameControllerGetAxis(controller, AxisTriggerRight) > TriggerDeadZone);
         }
         catch
         {
             return null;
         }
+    }
+
+    private GamepadGlyphStyle ResolveGlyphStyle()
+    {
+        if (gameControllerGetType == null || controller == 0)
+        {
+            return GamepadGlyphStyle.Xbox;
+        }
+
+        return gameControllerGetType(controller) is ControllerTypePs3 or ControllerTypePs4 or ControllerTypePs5
+            ? GamepadGlyphStyle.PlayStation
+            : GamepadGlyphStyle.Xbox;
     }
 
     private bool EnsureControllerOpened()

@@ -23,4 +23,36 @@ internal static class GamepadVirtualKeys
     /// The Select / View / PlayStation touchpad button. F15 is not used by any key binding or screen in the app.
     /// </summary>
     internal const Key Select = Key.F15;
+
+    /// <summary>
+    /// The left shoulder (L1 / LB) button. F16 is not used by any key binding or screen in the app.
+    /// </summary>
+    internal const Key LeftShoulder = Key.F16;
+
+    /// <summary>
+    /// The square (X) button. F17 is not used by any key binding or screen in the app.
+    /// </summary>
+    internal const Key Square = Key.F17;
+
+    /// <summary>
+    /// Chorded face buttons pressed while L2 (left trigger) is held.
+    /// </summary>
+    internal const Key LeftTriggerA = Key.F18;
+    internal const Key LeftTriggerB = Key.F19;
+    internal const Key LeftTriggerX = Key.F20;
+    internal const Key LeftTriggerY = Key.F21;
+
+    /// <summary>
+    /// Chorded directional inputs pressed while L2 (left trigger) is held.
+    /// </summary>
+    internal const Key LeftTriggerLeft = Key.F22;
+    internal const Key LeftTriggerRight = Key.F23;
+
+    /// <summary>
+    /// Chorded face buttons pressed while R2 (right trigger) is held.
+    /// </summary>
+    internal const Key RightTriggerA = Key.F24;
+    internal const Key RightTriggerB = Key.MediaRed;
+    internal const Key RightTriggerX = Key.MediaBlue;
+    internal const Key RightTriggerY = Key.MediaYellow;
 }

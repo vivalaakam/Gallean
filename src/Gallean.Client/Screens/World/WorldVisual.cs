@@ -194,7 +194,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
 
                 e.Handled = true;
             }
-            else if (e.KeyDeviceType != KeyDeviceType.Gamepad && GetHotkeyStackAction(e.Key, e.KeyModifiers) is { } matches)
+            else if (GetHotkeyStackAction(e.Key, e.KeyModifiers, e.KeyDeviceType) is { } matches)
             {
                 ActivateStackAction(matches);
 
@@ -238,8 +238,15 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
         {
             return (key, modifiers) switch
             {
+                (GamepadVirtualKeys.LeftShoulder, KeyModifiers.None) => [ViewModel.SelectPreviousStackCommand],
                 (GamepadVirtualKeys.RightShoulder, KeyModifiers.None) => [ViewModel.SelectNextStackCommand],
                 (GamepadVirtualKeys.Select, KeyModifiers.None) => [ViewModel.RequestEndTurnCommand],
+                (GamepadVirtualKeys.LeftTriggerX, KeyModifiers.None) => [ViewModel.OpenCapitalCommand],
+                (GamepadVirtualKeys.LeftTriggerY, KeyModifiers.None) => [ViewModel.OpenSpellbookCommand],
+                (GamepadVirtualKeys.LeftTriggerB, KeyModifiers.None) => [ViewModel.OpenQuestCommand],
+                (GamepadVirtualKeys.RightTriggerA, KeyModifiers.None) => [ViewModel.ContinuePathCommand],
+                (GamepadVirtualKeys.RightTriggerB, KeyModifiers.None) => [ViewModel.FinishStackCommand],
+                (GamepadVirtualKeys.RightTriggerY, KeyModifiers.None) => [ViewModel.InspectStackCommand],
                 _ => []
             };
         }
@@ -262,8 +269,17 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
         };
     }
 
-    private static Func<WorldStackAction, bool>? GetHotkeyStackAction(Key key, KeyModifiers modifiers)
+    private static Func<WorldStackAction, bool>? GetHotkeyStackAction(Key key, KeyModifiers modifiers, KeyDeviceType deviceType)
     {
+        if (deviceType == KeyDeviceType.Gamepad)
+        {
+            return (key, modifiers) switch
+            {
+                (GamepadVirtualKeys.RightTriggerX, KeyModifiers.None) => action => action is WorldStackAction.Exchange,
+                _ => null
+            };
+        }
+
         return (key, modifiers) switch
         {
             (Key.X, KeyModifiers.None) => action => action is WorldStackAction.Exchange,

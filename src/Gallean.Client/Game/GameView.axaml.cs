@@ -386,6 +386,14 @@ internal sealed partial class GameView : Window
         {
             ViewModel?.ShowHints = true;
         }
+        else if (e.KeyModifiers == KeyModifiers.Meta && (e.Key == Key.W || e.PhysicalKey == PhysicalKey.W))
+        {
+            if (ViewModel is { } game)
+            {
+                game.OpenExitPromptCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
     }
 
     private void OnHintsKeyUp(object? sender, KeyEventArgs e)

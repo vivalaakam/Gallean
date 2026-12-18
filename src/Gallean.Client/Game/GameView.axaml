@@ -63,6 +63,7 @@
     <KeyBinding Gesture="F9" Command="{Binding QuickLoadCommand}" />
     <KeyBinding Gesture="F11" Command="{Binding ToggleWindowedCommand}" />
     <KeyBinding Gesture="F12" Command="{Binding DevTools.ToggleCommand}" />
+    <KeyBinding Gesture="Meta+W" Command="{Binding OpenExitPromptCommand}" />
   </Window.KeyBindings>
 
   <Panel>

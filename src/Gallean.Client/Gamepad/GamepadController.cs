@@ -24,6 +24,7 @@ internal sealed class GamepadController : IDisposable
     private bool disposed;
     private bool wasConnected;
     private bool wasAPressed;
+    private bool wasYPressed;
     private Visual? lastFallbackRoot;
     private WorldVisual? lastActiveWorld;
 
@@ -49,6 +50,9 @@ internal sealed class GamepadController : IDisposable
         lastActiveWorld?.SetGamepadPanDirection(default);
         lastActiveWorld = null;
         pointerController.Dispose();
+        GamepadScope.SetIsConnected(window, false);
+        GamepadScope.SetIsLeftTriggerHeld(window, false);
+        GamepadScope.SetIsRightTriggerHeld(window, false);
 
         if (reader is IDisposable disposableReader)
         {
@@ -75,6 +79,20 @@ internal sealed class GamepadController : IDisposable
 
             GamepadSnapshot? snapshot = IsWindowActive() ? reader.ReadSnapshot() : null;
             bool isConnected = snapshot is not null;
+            GamepadScope.SetIsConnected(window, isConnected);
+
+            if (snapshot is { } currentSnapshot)
+            {
+                GamepadScope.SetGlyphStyle(window, currentSnapshot.GlyphStyle);
+                GamepadScope.SetIsLeftTriggerHeld(window, currentSnapshot.LeftTrigger);
+                GamepadScope.SetIsRightTriggerHeld(window, currentSnapshot.RightTrigger);
+            }
+            else
+            {
+                GamepadScope.SetIsLeftTriggerHeld(window, false);
+                GamepadScope.SetIsRightTriggerHeld(window, false);
+            }
+
             WorldVisual? activeWorld = GetActiveWorldVisual();
 
             if (!ReferenceEquals(lastActiveWorld, activeWorld))
@@ -89,8 +107,16 @@ internal sealed class GamepadController : IDisposable
             if (worldMode)
             {
                 Vector panVector = snapshot!.Value.ResolvePanVector();
+                bool suppressPointerClick = snapshot.Value.LeftTrigger || snapshot.Value.RightTrigger;
                 activeWorld!.SetGamepadPanDirection(panVector);
-                pointerController.Update(snapshot.Value, wasAPressed, delta, timestamp, panActive: panVector is not { X: 0, Y: 0 });
+                pointerController.Update(
+                    snapshot.Value,
+                    wasAPressed,
+                    wasYPressed,
+                    delta,
+                    timestamp,
+                    panActive: panVector is not { X: 0, Y: 0 },
+                    suppressClick: suppressPointerClick);
             }
             else
             {
@@ -105,6 +131,7 @@ internal sealed class GamepadController : IDisposable
 
             wasConnected = isConnected;
             wasAPressed = snapshot?.A ?? false;
+            wasYPressed = snapshot?.Y ?? false;
 
             foreach (GamepadKeyEvent evt in events)
             {

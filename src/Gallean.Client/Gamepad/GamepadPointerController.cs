@@ -26,6 +26,7 @@ internal sealed class GamepadPointerController : IDisposable
     private Point? cursorPosition;
     private Point? lastRealPointerPosition;
     private bool leftButtonPressed;
+    private bool rightButtonPressed;
     private bool disposed;
 
     public GamepadPointerController(TopLevel window)
@@ -47,7 +48,14 @@ internal sealed class GamepadPointerController : IDisposable
 
     internal Point? VirtualPosition => cursorPosition;
 
-    public void Update(GamepadSnapshot snapshot, bool wasAPressed, TimeSpan delta, ulong timestamp, bool panActive)
+    public void Update(
+        GamepadSnapshot snapshot,
+        bool wasAPressed,
+        bool wasYPressed,
+        TimeSpan delta,
+        ulong timestamp,
+        bool panActive,
+        bool suppressClick = false)
     {
         if (disposed)
         {
@@ -56,10 +64,12 @@ internal sealed class GamepadPointerController : IDisposable
 
         Vector cursorVector = snapshot.ResolveCursorVector();
         bool movingCursor = cursorVector is not { X: 0, Y: 0 };
-        bool aPressedNow = snapshot.A && !wasAPressed;
-        bool aReleasedNow = !snapshot.A && leftButtonPressed;
+        bool aPressedNow = !suppressClick && snapshot.A && !wasAPressed;
+        bool aReleasedNow = (!snapshot.A || suppressClick) && leftButtonPressed;
+        bool yPressedNow = !suppressClick && snapshot.Y && !wasYPressed;
+        bool yReleasedNow = (!snapshot.Y || suppressClick) && rightButtonPressed;
 
-        if (movingCursor || aPressedNow)
+        if (movingCursor || aPressedNow || yPressedNow)
         {
             EnsureCursorPosition();
         }
@@ -96,17 +106,39 @@ internal sealed class GamepadPointerController : IDisposable
 
             if (!dispatchedMove)
             {
-                DispatchRawPointer(RawPointerEventType.Move, clickPosition, RawInputModifiers.None, timestamp);
+                DispatchRawPointer(RawPointerEventType.Move, clickPosition, CurrentModifiers(), timestamp);
+                dispatchedMove = true;
             }
 
             leftButtonPressed = true;
-            DispatchRawPointer(RawPointerEventType.LeftButtonDown, clickPosition, RawInputModifiers.LeftMouseButton, timestamp);
+            DispatchRawPointer(RawPointerEventType.LeftButtonDown, clickPosition, CurrentModifiers(), timestamp);
         }
         else if (aReleasedNow)
         {
             Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
             leftButtonPressed = false;
-            DispatchRawPointer(RawPointerEventType.LeftButtonUp, releasePosition, RawInputModifiers.None, timestamp);
+            DispatchRawPointer(RawPointerEventType.LeftButtonUp, releasePosition, CurrentModifiers(), timestamp);
+        }
+
+        if (yPressedNow && cursorPosition is { } rightClickPosition)
+        {
+            rightClickPosition = ClampToClient(rightClickPosition);
+            cursorPosition = rightClickPosition;
+            CursorScope.SetVirtualPosition(window, rightClickPosition);
+
+            if (!dispatchedMove)
+            {
+                DispatchRawPointer(RawPointerEventType.Move, rightClickPosition, CurrentModifiers(), timestamp);
+            }
+
+            rightButtonPressed = true;
+            DispatchRawPointer(RawPointerEventType.RightButtonDown, rightClickPosition, CurrentModifiers(), timestamp);
+        }
+        else if (yReleasedNow)
+        {
+            Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
+            rightButtonPressed = false;
+            DispatchRawPointer(RawPointerEventType.RightButtonUp, releasePosition, CurrentModifiers(), timestamp);
         }
     }
 
@@ -138,7 +170,7 @@ internal sealed class GamepadPointerController : IDisposable
 
         lastRealPointerPosition = e.GetPosition(window);
 
-        if (cursorPosition is not null || leftButtonPressed)
+        if (cursorPosition is not null || leftButtonPressed || rightButtonPressed)
         {
             ReleaseAndHide(timestamp: e.Timestamp);
         }
@@ -150,7 +182,14 @@ internal sealed class GamepadPointerController : IDisposable
         {
             Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
             leftButtonPressed = false;
-            DispatchRawPointer(RawPointerEventType.LeftButtonUp, releasePosition, RawInputModifiers.None, timestamp);
+            DispatchRawPointer(RawPointerEventType.LeftButtonUp, releasePosition, CurrentModifiers(), timestamp);
+        }
+
+        if (rightButtonPressed)
+        {
+            Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
+            rightButtonPressed = false;
+            DispatchRawPointer(RawPointerEventType.RightButtonUp, releasePosition, CurrentModifiers(), timestamp);
         }
 
         if (cursorPosition is not null)
@@ -198,7 +237,19 @@ internal sealed class GamepadPointerController : IDisposable
 
     private RawInputModifiers CurrentModifiers()
     {
-        return leftButtonPressed ? RawInputModifiers.LeftMouseButton : RawInputModifiers.None;
+        RawInputModifiers modifiers = RawInputModifiers.None;
+
+        if (leftButtonPressed)
+        {
+            modifiers |= RawInputModifiers.LeftMouseButton;
+        }
+
+        if (rightButtonPressed)
+        {
+            modifiers |= RawInputModifiers.RightMouseButton;
+        }
+
+        return modifiers;
     }
 
     private void DispatchRawPointer(RawPointerEventType type, Point position, RawInputModifiers modifiers, ulong timestamp)

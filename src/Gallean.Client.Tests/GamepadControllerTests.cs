@@ -64,8 +64,11 @@ public sealed class GamepadControllerTests
         bool dpadUp = false, bool dpadDown = false, bool dpadLeft = false, bool dpadRight = false,
         int stickX = 0, int stickY = 0,
         bool rightShoulder = false, int rightStickX = 0, int rightStickY = 0,
-        bool select = false) =>
-        new(a, b, y, start, dpadUp, dpadDown, dpadLeft, dpadRight, stickX, stickY, rightShoulder, rightStickX, rightStickY, select);
+        bool select = false, bool leftShoulder = false,
+        bool x = false, bool leftTrigger = false,
+        GamepadGlyphStyle glyphStyle = GamepadGlyphStyle.Xbox,
+        bool rightTrigger = false) =>
+        new(a, b, y, start, dpadUp, dpadDown, dpadLeft, dpadRight, stickX, stickY, rightShoulder, rightStickX, rightStickY, select, leftShoulder, x, leftTrigger, glyphStyle, rightTrigger);
 
     private (GameView Window, GameViewModel Game, FakeGamepadStateReader Reader) CreateHarness(Sandbox sb)
     {
@@ -694,7 +697,8 @@ public sealed class GamepadControllerTests
 
     private async Task<(GameView Window, GameViewModel Game, WorldScreenViewModel World, WorldScreenView View, FakeGamepadStateReader Reader)> CreateWorldHarnessAsync(
         Sandbox sb,
-        bool includeCapital = false)
+        bool includeCapital = false,
+        bool adjacentStacks = false)
     {
         TestAssetProviderBuilder assetBuilder = new();
         Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
@@ -758,7 +762,7 @@ public sealed class GamepadControllerTests
         WorldStack exhausted = TestHelpers.SimpleStack(
             new WorldStackId("Exhausted"),
             player.Id,
-            new WorldPosition(14, 12),
+            adjacentStacks ? new WorldPosition(13, 12) : new WorldPosition(14, 12),
             TestHelpers.SingleUnitGrid(new WorldUnitId("leader2"), leader),
             movementPoints: 0);
         WorldStack bravo = TestHelpers.SimpleStack(
@@ -873,6 +877,10 @@ public sealed class GamepadControllerTests
         // Third R1 press wraps back to Alpha.
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "R1 did not wrap back to the first active hero.");
+
+        // L1 cycles backwards from Alpha to Bravo.
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Bravo")).IsSelected, "L1 did not select the previous active hero.");
     }
 
     [AvaloniaTest]
@@ -1029,5 +1037,1697 @@ public sealed class GamepadControllerTests
 
         await WaitUntilAsync(() => world.RenderRequest.State.TurnInfo.TurnNumber == initialTurn + 1, "Select did not end the turn immediately when confirmation is disabled.");
         Assert.That(gameViewModel.TopScreen, Is.SameAs(world));
+    }
+
+    [AvaloniaTest]
+    public async Task City_Shoulders_SwitchTabsForwardAndBackwardWithWraparound()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, GameViewModel gameViewModel, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb, includeCapital: true);
+
+        world.OpenCapitalCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ManagementScreenViewModel, "Capital screen did not open.");
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<ManagementScreenView>().Any(), "ManagementScreenView did not attach.");
+        await SkipFramesAsync(2);
+
+        ManagementScreenViewModel management = (ManagementScreenViewModel)gameViewModel.TopScreen!;
+        Assert.That(management.Tabs.Count, Is.GreaterThanOrEqualTo(3));
+        Assert.That(management.SelectedTab, Is.SameAs(management.Tabs[0]));
+
+        // R1 advances to the next tab.
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => ReferenceEquals(management.SelectedTab, management.Tabs[1]), "R1 did not switch to the next tab.");
+
+        // L1 steps back to the previous tab.
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => ReferenceEquals(management.SelectedTab, management.Tabs[0]), "L1 did not switch to the previous tab.");
+
+        // L1 from the first tab wraps around to the last tab.
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => ReferenceEquals(management.SelectedTab, management.Tabs[^1]), "L1 did not wrap around to the last tab.");
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_L2FaceButtonChords_UpdateDisabledStatesAndExecuteUnitActions()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayerBuildingDefinition temple = new(
+            Id: new WorldPlayerBuildingDefinitionId("temple"),
+            NameTextId: new GlobalTextId("Temple"),
+            DescriptionTextId: new GlobalTextId("Temple description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Heal,
+            UnitBranch: null,
+            IsSideshow: false,
+            Level: 1,
+            Cost: WorldResourceSet.Empty,
+            UnitIds: []);
+
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0),
+            Buildings = new WorldPlayerBuildings([temple.Id], [temple.Id]),
+            Spellbook = new WorldPlayerSpellbook([], [])
+        };
+
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 5);
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10) with
+        {
+            HealCost = new WorldResourceSet(1, 0, 0, 0, 0, 0),
+            ReviveCost = new WorldResourceSet(50, 0, 0, 0, 0, 0)
+        };
+        UnitDefinition knightDef = TestHelpers.SimpleUnitDefinition("knight", maxHitpoints: 200, initiative: 50, damage: 20);
+
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, leaderDef.Level, [], null, false);
+        WorldUnit woundedSoldier = new(new WorldUnitId("wounded"), soldierDef.Id, 30, 0, soldierDef.Level, [], null, false);
+        WorldUnit deadSoldier = new(new WorldUnitId("dead"), soldierDef.Id, 0, 0, soldierDef.Level, [], null, false);
+
+        IGameDefinitionProvider stackDefs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .AddUnit(knightDef)
+            .Build();
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(deadSoldier, GridPosition.FrontCenter, false)
+                .Build());
+
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            capital.Entrance,
+            TestHelpers.StackUnitGrid(
+                stackDefs,
+                [
+                    (leader, GridPosition.FrontBottom),
+                    (woundedSoldier, GridPosition.FrontCenter)
+                ]),
+            movementPoints: 20);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(temple)
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithDefinition(knightDef)
+            .WithUnitUpgrade(new UnitUpgradeDefinition(soldierDef.Id, knightDef.Id, RequiredBuildingId: null))
+            .WithCapital(capital)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
+        CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
+
+        // Connect a PlayStation controller so gamepad icon hints become visible.
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        Assert.That(GamepadScope.GetIsConnected(window), Is.True);
+        Assert.That(GamepadScope.GetGlyphStyle(window), Is.EqualTo(GamepadGlyphStyle.PlayStation));
+
+        Button woundedSlotButton = cityView.GetVisualDescendants()
+            .OfType<Button>()
+            .First(button => button.DataContext is UnitGridSlotViewModel slot && slot.UnitId == woundedSoldier.Id);
+        Button deadSlotButton = cityView.GetVisualDescendants()
+            .OfType<Button>()
+            .First(button => button.DataContext is UnitGridSlotViewModel slot && slot.UnitId == deadSoldier.Id);
+
+        // Focus the wounded upgradable soldier and hold L2: Heal, Dismiss, Lock are enabled; Resurrect is disabled.
+        woundedSlotButton.Focus();
+        await SkipFramesAsync(2);
+
+        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Assert.That(cityView.ActionButtonsPanel.Classes.Contains("gamepad-chord-ready"), Is.True);
+        Assert.That(cityView.HealButton.IsEnabled, Is.True);
+        Assert.That(cityView.ResurrectButton.IsEnabled, Is.False);
+        Assert.That(cityView.DismissButton.IsEnabled, Is.True);
+        Assert.That(cityView.LockTypeButton.IsEnabled, Is.True);
+
+        // Pressing L2 + B (Resurrect, disabled) does nothing and does NOT close the city screen.
+        reader.Snapshot = Snapshot(b: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
+
+        // Pressing L2 + A heals the wounded soldier and disables Heal afterward.
+        reader.Snapshot = Snapshot(a: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(() => !cityView.HealButton.IsEnabled, "L2 + A did not heal the wounded unit.");
+        Assert.That(session.World.State.Stacks[stack.Id].Units.GetUnits().First(u => u.Unit.Id == woundedSoldier.Id).Unit.Hitpoints, Is.EqualTo(100));
+
+        // Pressing L2 + Y opens the Lock unit type confirmation; confirming locks the unit type.
+        reader.Snapshot = Snapshot(y: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + Y did not open Lock unit type prompt.");
+
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await TapAsync(reader, Snapshot(a: true, glyphStyle: GamepadGlyphStyle.PlayStation));
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Lock prompt did not return to city.");
+        await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units.GetUnits().First(u => u.Unit.Id == woundedSoldier.Id).Unit.IsTypeLocked, "Unit type was not locked.");
+
+        // After locking the soldier's type and holding L2, LockTypeButton disables for this unit.
+        woundedSlotButton.Focus();
+        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
+
+        // Focus the dead soldier in garrison with L2 held: Resurrect and Dismiss are enabled; Heal is disabled.
+        deadSlotButton.Focus();
+        await SkipFramesAsync(2);
+
+        Assert.That(cityView.HealButton.IsEnabled, Is.False);
+        Assert.That(cityView.ResurrectButton.IsEnabled, Is.True);
+        Assert.That(cityView.DismissButton.IsEnabled, Is.True);
+
+        // Pressing L2 + B resurrects the dead soldier.
+        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(b: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison.GetUnits().First(u => u.Unit.Id == deadSoldier.Id).Unit.Hitpoints > 0, "L2 + B did not resurrect the dead unit.");
+
+        // Pressing L2 + X opens the Dismiss confirmation; confirming dismisses the soldier.
+        reader.Snapshot = Snapshot(x: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + X did not open Dismiss prompt.");
+
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await TapAsync(reader, Snapshot(a: true, glyphStyle: GamepadGlyphStyle.PlayStation));
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Dismiss prompt did not return to city.");
+        await WaitUntilAsync(() => !session.World.State.Fortifications[capital.Id].Garrison.GetUnits().Any(u => u.Unit.Id == deadSoldier.Id), "L2 + X did not dismiss the unit.");
+    }
+
+    [AvaloniaTest]
+    public void GamepadIconPack_AllButtonsResolveForXboxAndPlayStation()
+    {
+        GamepadButton[] buttons =
+        [
+            GamepadButton.A,
+            GamepadButton.B,
+            GamepadButton.X,
+            GamepadButton.Y,
+            GamepadButton.LeftShoulder,
+            GamepadButton.RightShoulder,
+            GamepadButton.LeftTrigger,
+            GamepadButton.RightTrigger,
+            GamepadButton.Select,
+            GamepadButton.Start,
+            GamepadButton.DpadLeft,
+            GamepadButton.DpadRight
+        ];
+
+        foreach (GamepadGlyphStyle style in Enum.GetValues<GamepadGlyphStyle>())
+        {
+            foreach (GamepadButton button in buttons)
+            {
+                IconMoniker moniker = GamepadHint.ResolveMoniker(button, style);
+                Assert.That(moniker, Is.Not.EqualTo(IconMoniker.Unknown));
+
+                IconGeometry geometry = Icons.Get(moniker);
+                Assert.That(geometry.Layers, Is.Not.Empty);
+                Assert.That(geometry.ViewBox, Is.GreaterThan(0));
+            }
+        }
+
+        Assert.That(GamepadHint.ResolveMoniker(GamepadButton.A, GamepadGlyphStyle.PlayStation), Is.EqualTo(IconMoniker.GamepadCross));
+        Assert.That(GamepadHint.ResolveMoniker(GamepadButton.A, GamepadGlyphStyle.Xbox), Is.EqualTo(IconMoniker.GamepadA));
+        Assert.That(GamepadHint.ResolveMoniker(GamepadButton.LeftTrigger, GamepadGlyphStyle.PlayStation), Is.EqualTo(IconMoniker.GamepadL2));
+        Assert.That(GamepadHint.ResolveMoniker(GamepadButton.LeftTrigger, GamepadGlyphStyle.Xbox), Is.EqualTo(IconMoniker.GamepadLT));
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_SelectMoveSwapUnits_EnforcesLeaderAndGuardianBoundaries()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 5);
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10);
+        UnitDefinition guardianDef = TestHelpers.SimpleUnitDefinition("guardian", maxHitpoints: 900, initiative: 90, damage: 250) with
+        {
+            Category = UnitCategory.Guardian
+        };
+
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit soldierA = new(new WorldUnitId("soldierA"), soldierDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit soldierB = new(new WorldUnitId("soldierB"), soldierDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit guardian = new(new WorldUnitId("guardian"), guardianDef.Id, 900, 0, 1, [], null, false);
+
+        IGameDefinitionProvider defs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .AddUnit(guardianDef)
+            .Build();
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(guardian, GridPosition.FrontCenter, false)
+                .Place(soldierB, GridPosition.BackCenter, false)
+                .Build());
+
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            capital.Entrance,
+            TestHelpers.StackUnitGrid(
+                defs,
+                [
+                    (leader, GridPosition.FrontBottom),
+                    (soldierA, GridPosition.FrontCenter)
+                ]),
+            movementPoints: 20);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithDefinition(guardianDef)
+            .WithCapital(capital)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
+        CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
+        CityTabViewModel cityTab = (CityTabViewModel)management.Tabs[0];
+
+        Button FindSlotButton(UnitGridViewModel grid, GridPosition position) =>
+            cityView.GetVisualDescendants()
+                .OfType<Button>()
+                .First(button => button.DataContext is UnitGridSlotViewModel slot &&
+                                 ReferenceEquals(slot.Grid, grid) &&
+                                 slot.Position == position);
+
+        // 1. Press A on soldierA to select it; press B to deselect without closing the city screen.
+        FindSlotButton(cityTab.StackGrid, GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => cityTab.StackGrid.Slots.First(s => s.Position == GridPosition.FrontCenter).IsSelected, "A did not select soldierA.");
+
+        await TapAsync(reader, Snapshot(b: true));
+        await WaitUntilAsync(() => cityTab.StackGrid.Slots.All(s => !s.IsSelected), "B did not clear unit selection.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(management), "B should clear selection before closing the city screen.");
+        Assert.That(
+            (window.FocusManager?.GetFocusedElement() as Button)?.DataContext,
+            Is.InstanceOf<UnitGridSlotViewModel>().With.Property(nameof(UnitGridSlotViewModel.UnitId)).EqualTo(soldierA.Id),
+            "Focus should stay on soldierA after clearing selection.");
+
+        // 2. Select soldierA with A, then press A on an empty party slot to move it there; focus must stay on soldierA.
+        FindSlotButton(cityTab.StackGrid, GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => cityTab.StackGrid.Slots.First(s => s.Position == GridPosition.FrontCenter).IsSelected);
+
+        FindSlotButton(cityTab.StackGrid, GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units[GridPosition.BackTop]?.Id == soldierA.Id, "Selected unit did not move to empty party slot.");
+        Assert.That(session.World.State.Stacks[stack.Id].Units[GridPosition.FrontCenter], Is.Null);
+        await WaitUntilAsync(
+            () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focusedSlot &&
+                  ReferenceEquals(focusedSlot.Grid, cityTab.StackGrid) &&
+                  focusedSlot.Position == GridPosition.BackTop &&
+                  focusedSlot.UnitId == soldierA.Id,
+            "Focus did not remain on the moved unit after moving and clearing selection.");
+
+        // 3. Select soldierA, then press A on occupied garrison slot (soldierB) to swap them.
+        FindSlotButton(cityTab.StackGrid, GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => cityTab.StackGrid.Slots.First(s => s.Position == GridPosition.BackTop).IsSelected);
+
+        FindSlotButton(cityTab.GarrisonGrid, GridPosition.BackCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Fortifications[capital.Id].Garrison[GridPosition.BackCenter]?.Id == soldierA.Id &&
+                  session.World.State.Stacks[stack.Id].Units[GridPosition.BackTop]?.Id == soldierB.Id,
+            "Selecting occupied target slot did not swap units across party and garrison.");
+
+        // 4. Select soldierB in party, then press A on an empty garrison slot to transfer it (must not open unit purchase).
+        FindSlotButton(cityTab.StackGrid, GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => cityTab.StackGrid.Slots.First(s => s.Position == GridPosition.BackTop).IsSelected);
+
+        FindSlotButton(cityTab.GarrisonGrid, GridPosition.FrontTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison[GridPosition.FrontTop]?.Id == soldierB.Id, "Selected unit did not transfer to empty garrison slot.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
+
+        // 5. Leader can reposition within party, but CANNOT move to garrison (and garrison slots are not highlighted).
+        FindSlotButton(cityTab.StackGrid, GridPosition.FrontBottom).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => cityTab.StackGrid.Slots.First(s => s.Position == GridPosition.FrontBottom).IsSelected);
+        Assert.That(cityTab.GarrisonGrid.Slots.All(s => !s.IsHighlighted), Is.True, "Garrison slots must not be highlighted for a party leader.");
+
+        FindSlotButton(cityTab.GarrisonGrid, GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await SkipFramesAsync(3);
+        Assert.That(session.World.State.Stacks[stack.Id].Units[GridPosition.FrontBottom]?.Id, Is.EqualTo(leader.Id), "Leader must not move to garrison.");
+
+        FindSlotButton(cityTab.StackGrid, GridPosition.FrontTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units[GridPosition.FrontTop]?.Id == leader.Id, "Leader did not reposition within party.");
+
+        // 6. Capital guardian can reposition within garrison, but CANNOT move to party (and party slots are not highlighted).
+        FindSlotButton(cityTab.GarrisonGrid, GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => cityTab.GarrisonGrid.Slots.First(s => s.Position == GridPosition.FrontCenter).IsSelected);
+        Assert.That(cityTab.StackGrid.Slots.All(s => !s.IsHighlighted), Is.True, "Party slots must not be highlighted for a city guardian.");
+
+        FindSlotButton(cityTab.StackGrid, GridPosition.BackBottom).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await SkipFramesAsync(3);
+        Assert.That(session.World.State.Fortifications[capital.Id].Garrison[GridPosition.FrontCenter]?.Id, Is.EqualTo(guardian.Id), "Guardian must not move to party.");
+
+        FindSlotButton(cityTab.GarrisonGrid, GridPosition.BackBottom).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison[GridPosition.BackBottom]?.Id == guardian.Id, "Guardian did not reposition within garrison.");
+        await WaitUntilAsync(
+            () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focusedSlot &&
+                  ReferenceEquals(focusedSlot.Grid, cityTab.GarrisonGrid) &&
+                  focusedSlot.Position == GridPosition.BackBottom &&
+                  focusedSlot.UnitId == guardian.Id,
+            "Focus did not stay on guardian after repositioning.");
+
+        // 7. When no units in any squad can be healed or resurrected (and focus is not on a unit), those buttons stay disabled.
+        cityView.DismissButton.Focus();
+        await SkipFramesAsync(2);
+        Assert.That(cityView.HealButton.IsEnabled, Is.False);
+        Assert.That(cityView.ResurrectButton.IsEnabled, Is.False);
+        Assert.That(cityView.DismissButton.IsEnabled, Is.True);
+        Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_ActionButton_FocusesFirstValidTargetUnit()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayerBuildingDefinition temple = new(
+            Id: new WorldPlayerBuildingDefinitionId("temple"),
+            NameTextId: new GlobalTextId("Temple"),
+            DescriptionTextId: new GlobalTextId("Temple description"),
+            RequiredId: null,
+            Category: WorldPlayerBuildingCategory.Heal,
+            UnitBranch: null,
+            IsSideshow: false,
+            Level: 1,
+            Cost: WorldResourceSet.Empty,
+            UnitIds: []);
+
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0),
+            Buildings = new WorldPlayerBuildings([temple.Id], [temple.Id]),
+            Spellbook = new WorldPlayerSpellbook([], [])
+        };
+
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 5);
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10) with
+        {
+            HealCost = new WorldResourceSet(1, 0, 0, 0, 0, 0),
+            ReviveCost = new WorldResourceSet(50, 0, 0, 0, 0, 0)
+        };
+
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit woundedSoldier = new(new WorldUnitId("wounded"), soldierDef.Id, 30, 0, 1, [], null, false);
+        WorldUnit deadSoldier = new(new WorldUnitId("dead"), soldierDef.Id, 0, 0, 1, [], null, false);
+
+        IGameDefinitionProvider defs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .Build();
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(deadSoldier, GridPosition.FrontCenter, false)
+                .Build());
+
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            capital.Entrance,
+            TestHelpers.StackUnitGrid(
+                defs,
+                [
+                    (leader, GridPosition.FrontBottom),
+                    (woundedSoldier, GridPosition.FrontCenter)
+                ]),
+            movementPoints: 20);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(temple)
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithCapital(capital)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
+        CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
+
+        // Focusing HealButton: Heal and Resurrect are enabled (valid targets exist), Lock is disabled (no upgradable unit).
+        cityView.HealButton.Focus();
+        await SkipFramesAsync(2);
+        Assert.That(cityView.HealButton.IsEnabled, Is.True);
+        Assert.That(cityView.ResurrectButton.IsEnabled, Is.True);
+        Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
+
+        // Pressing A on HealButton immediately focuses the first healable unit (woundedSoldier).
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focused &&
+                  focused.UnitId == woundedSoldier.Id,
+            "Clicking Heal button did not focus the first healable unit.");
+
+        // Pressing B cancels targeting; focusing ResurrectButton and pressing A focuses the dead unit.
+        await TapAsync(reader, Snapshot(b: true));
+        await SkipFramesAsync(2);
+
+        cityView.ResurrectButton.Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focused &&
+                  focused.UnitId == deadSoldier.Id,
+            "Clicking Resurrect button did not focus the first dead unit.");
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_InventoryTransferAndR2Chords_WorkEndToEnd()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0)
+        };
+
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 3);
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10);
+        ItemDefinition potionDef = new(
+            new ItemDefinitionId("potion"),
+            new GlobalTextId("Potion"),
+            new GlobalTextId("Potion desc"),
+            ItemCategory.PotionHeal,
+            new WorldResourceSet(10, 0, 0, 0, 0, 0),
+            EquipmentModifierId: null,
+            EquipmentAttackId: null,
+            Effect: new HealItemEffect(25),
+            AnimationUnitId: null);
+
+        WorldItem stackItem = new(new WorldItemId("stackPotion"), potionDef.Id, Charges: null);
+        WorldItem cityItem = new(new WorldItemId("cityPotion"), potionDef.Id, Charges: null);
+
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit garrisonSoldier = new(new WorldUnitId("garrisonSoldier"), soldierDef.Id, 100, 0, 1, [], null, false);
+
+        IGameDefinitionProvider defs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .Build();
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(garrisonSoldier, GridPosition.FrontCenter, false)
+                .Build()) with
+        {
+            Inventory = new WorldInventory([cityItem])
+        };
+
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            capital.Entrance,
+            TestHelpers.StackUnitGrid(defs, [(leader, GridPosition.FrontBottom)]),
+            movementPoints: 20) with
+        {
+            Inventory = new WorldInventory([stackItem])
+        };
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithDefinition(potionDef)
+            .WithCapital(capital)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
+        CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
+
+        // 1. L2 + Left transfers all inventory items from City -> Party.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(dpadLeft: true, leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => session.World.State.Fortifications[capital.Id].Inventory.Items.IsEmpty &&
+                  session.World.State.Stacks[stack.Id].Inventory.Items.Length == 2,
+            "L2 + Left did not transfer all inventory from city to party.");
+
+        // 2. L2 + Right transfers all inventory items from Party -> City.
+        reader.Snapshot = Snapshot(dpadRight: true, leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Inventory.Items.IsEmpty &&
+                  session.World.State.Fortifications[capital.Id].Inventory.Items.Length == 2,
+            "L2 + Right did not transfer all inventory from party to city.");
+
+        // 3. R2 + Triangle (Y) auto-fits the party (pulls garrisonSoldier into stack).
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Assert.That(cityView.ActionButtonsPanel.Classes.Contains("gamepad-r2-ready"), Is.True);
+
+        reader.Snapshot = Snapshot(y: true, rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Units.GetUnits().Any(u => u.Unit.Id == garrisonSoldier.Id),
+            "R2 + Triangle did not auto-fit the party.");
+
+        // 4. R2 + Cross (A) does NOTHING while a leader is already in the city.
+        reader.Snapshot = Snapshot(a: true, rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(management), "R2 + Cross should not open leader hire while a leader is already in the city.");
+
+        // 5. R2 + Circle (B) exits the party from the city and closes the management screen.
+        reader.Snapshot = Snapshot(b: true, rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Position != capital.Entrance,
+            "R2 + Circle did not exit the party from the city.");
+
+        // 6. Reopen the city (now without a leader) and press R2 + Cross (A) to open Hire Leader.
+        ManagementScreenViewModel managementWithoutLeader = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(managementWithoutLeader);
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not reattach.");
+
+        reader.Snapshot = Snapshot(a: true, rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is LeaderPurchaseViewModel,
+            "R2 + Cross did not open leader hire when no leader is in the city.");
+    }
+
+    [AvaloniaTest]
+    public async Task ManagementScreen_ReplacesQAndEWithL1AndR1WhenGamepadConnected()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+        UnitDefinition guardianDef = TestHelpers.SimpleUnitDefinition("guardian", maxHitpoints: 200, initiative: 40, damage: 10);
+        WorldUnit guardian = new(new WorldUnitId("g1"), guardianDef.Id, 200, 0, 1, [], null, false);
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(guardian, GridPosition.FrontCenter, false)
+                .Build());
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(guardianDef)
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        // Start disconnected (keyboard/mouse mode).
+        reader.Snapshot = null;
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<ManagementScreenView>().Any(), "ManagementScreenView did not attach.");
+        ManagementScreenView managementView = window.GetVisualDescendants().OfType<ManagementScreenView>().First();
+
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        // Keyboard/mouse mode: Q/E keycaps visible, L1/R1 hints collapsed.
+        Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.True);
+        Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.True);
+        Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.False);
+        Assert.That(managementView.NextTabButton.Classes.Contains("gamepad"), Is.False);
+        Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
+        Assert.That(managementView.NextTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
+
+        // Connect PlayStation gamepad: Q/E hidden, L1/R1 shoulder icons shown.
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.False);
+        Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.False);
+        Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.True);
+        Assert.That(managementView.NextTabButton.Classes.Contains("gamepad"), Is.True);
+        Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(new Size(28, 28)));
+        Assert.That(managementView.NextTabGamepadHint.DesiredSize, Is.EqualTo(new Size(28, 28)));
+        Assert.That(GamepadScope.GetGlyphStyle(managementView.PreviousTabGamepadHint), Is.EqualTo(GamepadGlyphStyle.PlayStation));
+        Assert.That(
+            GamepadHint.ResolveMoniker(managementView.PreviousTabGamepadHint.Button, GamepadScope.GetGlyphStyle(managementView.PreviousTabGamepadHint)),
+            Is.EqualTo(IconMoniker.GamepadL1));
+        Assert.That(
+            GamepadHint.ResolveMoniker(managementView.NextTabGamepadHint.Button, GamepadScope.GetGlyphStyle(managementView.NextTabGamepadHint)),
+            Is.EqualTo(IconMoniker.GamepadR1));
+
+        // Switch to Xbox gamepad: LB/RB icons resolved.
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.Xbox);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        Assert.That(
+            GamepadHint.ResolveMoniker(managementView.PreviousTabGamepadHint.Button, GamepadScope.GetGlyphStyle(managementView.PreviousTabGamepadHint)),
+            Is.EqualTo(IconMoniker.GamepadLB));
+        Assert.That(
+            GamepadHint.ResolveMoniker(managementView.NextTabGamepadHint.Button, GamepadScope.GetGlyphStyle(managementView.NextTabGamepadHint)),
+            Is.EqualTo(IconMoniker.GamepadRB));
+
+        // Disconnect gamepad: Q/E keycaps restored.
+        reader.Snapshot = null;
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.True);
+        Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.True);
+        Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.False);
+        Assert.That(managementView.NextTabButton.Classes.Contains("gamepad"), Is.False);
+        Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
+        Assert.That(managementView.NextTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
+    }
+
+    [AvaloniaTest]
+    public async Task ManagementScreen_TopBarCannotReceiveFocus()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+        UnitDefinition guardianDef = TestHelpers.SimpleUnitDefinition("guardian", maxHitpoints: 200, initiative: 40, damage: 10);
+        WorldUnit guardian = new(new WorldUnitId("g1"), guardianDef.Id, 200, 0, 1, [], null, false);
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(guardian, GridPosition.FrontCenter, false)
+                .Build());
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(guardianDef)
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
+        ManagementScreenView managementView = window.GetVisualDescendants().OfType<ManagementScreenView>().First();
+        CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
+
+        // Top bar buttons must never be focusable.
+        Assert.That(managementView.PreviousTabButton.Focusable, Is.False);
+        Assert.That(managementView.NextTabButton.Focusable, Is.False);
+        foreach (Button tabButton in managementView.TabStrip.GetVisualDescendants().OfType<Button>())
+        {
+            Assert.That(tabButton.Focusable, Is.False);
+        }
+
+        // Focus a top-row slot in CityTabView and press D-pad Up repeatedly: focus must stay inside CityTabView.
+        Button topSlot = cityView.GetVisualDescendants()
+            .OfType<Button>()
+            .First(b => b.DataContext is UnitGridSlotViewModel slot && slot.Position == GridPosition.FrontTop && b.IsEffectivelyVisible);
+        topSlot.Focus();
+        await SkipFramesAsync(2);
+
+        for (int i = 0; i < 4; i++)
+        {
+            await TapAsync(reader, Snapshot(dpadUp: true));
+            await SkipFramesAsync(2);
+            Visual? focused = window.FocusManager?.GetFocusedElement() as Visual;
+            Assert.That(focused is not null && cityView.IsVisualAncestorOf(focused), Is.True, "Focus escaped CityTabView into the top tab bar.");
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_PurchaseUnit_FocusesPurchasedUnit()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0)
+        };
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10) with
+        {
+            PurchaseCost = new WorldResourceSet(50, 0, 0, 0, 0, 0)
+        };
+        WorldRaceDefinition raceDef = new(
+            Race: WorldRace.Human,
+            NameTextId: new GlobalTextId("Human"),
+            Income: WorldResourceSet.Empty,
+            NativeTerrain: WorldMapTerrain.Human,
+            IsPlayable: true,
+            CapitalRegeneration: 35,
+            CapitalProtectionModifierId: null,
+            Cities: [],
+            Leaders: [],
+            Units: [soldierDef.Id],
+            MaleLeaderNameCount: 1,
+            FemaleLeaderNameCount: 1);
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(soldierDef)
+            .WithRace(raceDef)
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
+        CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
+        CityTabViewModel cityTab = (CityTabViewModel)cityView.DataContext!;
+
+        // Open purchase dialog for BackBottom garrison slot.
+        UnitGridSlotViewModel emptySlot = cityTab.GarrisonGrid.Slots.First(s => s.Position == GridPosition.BackBottom);
+        await ((IUnitGridSelectionProvider)cityTab).InvokeEmptySlotAsync(emptySlot.Reference);
+
+        await WaitUntilAsync(() => gameViewModel.TopScreen is UnitPurchaseViewModel, "UnitPurchaseViewModel did not open.");
+        UnitPurchaseViewModel purchaseVm = (UnitPurchaseViewModel)gameViewModel.TopScreen!;
+        await purchaseVm.PurchaseAsync(purchaseVm.Options[0]);
+
+        // After purchasing, UnitPurchaseViewModel closes and focus lands on the newly purchased unit at BackBottom.
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen == management &&
+                  window.FocusManager?.GetFocusedElement() is Button { DataContext: UnitGridSlotViewModel focused } &&
+                  focused.Grid == cityTab.GarrisonGrid &&
+                  focused.Position == GridPosition.BackBottom &&
+                  focused.UnitId is not null,
+            "Focus did not land on the purchased unit slot.");
+    }
+
+    [AvaloniaTest]
+    public async Task WorldScreen_L2AndR2Chords_WorkEndToEnd()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) =
+            await CreateWorldHarnessAsync(sb, includeCapital: true, adjacentStacks: true);
+
+        // 1. L2 + Square (X) opens Capital.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: CityTabViewModel },
+            "L2 + Square did not open Capital.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Capital.");
+
+        // 2. L2 + Triangle (Y) opens Spellbook.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, y: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel },
+            "L2 + Triangle did not open Spellbook.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Spellbook.");
+
+        // 3. L2 + Circle (B) opens Quest (Journal) without triggering Escape.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, b: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: QuestTabViewModel },
+            "L2 + Circle did not open Quest journal.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Quest.");
+
+        // 4. Select Alpha (which is adjacent to Exhausted at (13, 12) and has movement points).
+        WorldStackId alphaId = new("Alpha");
+        world.SelectStackItemCommand.Execute(alphaId);
+        await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == alphaId).IsSelected, "Alpha was not selected.");
+
+        // 5. R2 + Triangle (Y) inspects the selected hero.
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, y: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: MapStackTabViewModel },
+            "R2 + Triangle did not open hero inspection.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Inspect.");
+
+        // 6. R2 + Square (X) opens Exchange with the adjacent friendly hero.
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: ExchangeTabViewModel },
+            "R2 + Square did not open Exchange.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Exchange.");
+
+        // 7. R2 + Cross (A) continues plotted path without firing a synthetic pointer click.
+        WorldPosition initialPos = world.GameModel.Snapshot.WorldState.Stacks[alphaId].Position;
+        WorldPosition targetPos = new(initialPos.X - 1, initialPos.Y);
+        await world.HandleMapClickAsync(targetPos, null, 1);
+        await WaitUntilAsync(() => world.ContinuePathCommand.CanExecute(null), "ContinuePathCommand did not become executable after plotting path.");
+
+        int worldPointerClicks = 0;
+        worldView.World.PointerPressed += (_, _) => worldPointerClicks++;
+
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, a: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () =>
+            {
+                world.CompleteAnimation();
+                return world.GameModel.Snapshot.WorldState.Stacks[alphaId].Position == targetPos;
+            },
+            "R2 + Cross did not continue hero movement along plotted path.");
+        Assert.That(worldPointerClicks, Is.EqualTo(0), "R2 + Cross should not fire a synthetic left mouse click.");
+
+        // 8. R2 + Circle (B) marks the hero Done and advances to Bravo (without opening GameMenu).
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, b: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => world.StackItems.First(i => i.StackId == new WorldStackId("Bravo")).IsSelected && gameViewModel.TopScreen == world,
+            "R2 + Circle did not finish Alpha and advance to Bravo.");
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_RightTriggerSquare_UpgradesCityNotCapital()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(16, 16);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0)
+        };
+        WorldCityDefinition cityLevel1 = TestHelpers.SimpleCityDefinition(
+            new WorldCityDefinitionId(WorldRace.Human, 1),
+            new WorldResourceSet(100, 0, 0, 0, 0, 0));
+        WorldCityDefinition cityLevel2 = TestHelpers.SimpleCityDefinition(
+            new WorldCityDefinitionId(WorldRace.Human, 2),
+            new WorldResourceSet(200, 0, 0, 0, 0, 0));
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+        WorldCity city = TestHelpers.SimpleCity(
+            new WorldFortificationId("city"),
+            cityLevel1,
+            player.Id,
+            new WorldPosition(10, 10),
+            UnitGrid<WorldUnit>.Empty);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithDefinition(cityLevel1)
+            .WithDefinition(cityLevel2)
+            .WithPlayer(player)
+            .WithCapital(capital)
+            .WithCity(city)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        // 1. In Capital: R2 + Square does NOT open upgrade prompt.
+        ManagementScreenViewModel capitalScreen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(capitalScreen);
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "Capital CityTabView did not attach.");
+
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(capitalScreen), "R2 + Square should not trigger upgrade in Capital.");
+
+        // 2. In regular City: R2 + Square opens upgrade ConfirmPromptViewModel.
+        ManagementScreenViewModel cityScreen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, city.Id);
+        gameViewModel.ShowScreen(cityScreen);
+        await WaitUntilAsync(
+            () => window.GetVisualDescendants().OfType<CityTabView>().Any(v => v.DataContext is CityTabViewModel vm && vm.UpgradeCommand.CanExecute(null)),
+            "CityTabView for upgradable city did not attach.");
+
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ConfirmPromptViewModel,
+            "R2 + Square did not open city upgrade confirmation.");
+    }
+
+    [AvaloniaTest]
+    public async Task CityTab_InitialFocus_PrefersHeroThenGuardianThenDefender()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(16, 16);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 3);
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10);
+        UnitDefinition guardianDef = TestHelpers.SimpleUnitDefinition("guardian", maxHitpoints: 300, initiative: 60, damage: 50) with
+        {
+            Category = UnitCategory.Guardian
+        };
+
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit partySoldier = new(new WorldUnitId("partySoldier"), soldierDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit capitalSoldier = new(new WorldUnitId("capitalSoldier"), soldierDef.Id, 100, 0, 1, [], null, false);
+        WorldUnit guardian = new(new WorldUnitId("guardian"), guardianDef.Id, 300, 0, 1, [], null, false);
+        WorldUnit cityDefender = new(new WorldUnitId("cityDefender"), soldierDef.Id, 100, 0, 1, [], null, false);
+
+        IGameDefinitionProvider defs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .AddUnit(guardianDef)
+            .Build();
+
+        // Capital has both a regular soldier (at FrontTop) and the Capital Guardian (at BackBottom).
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(capitalSoldier, GridPosition.FrontTop, false)
+                .Place(guardian, GridPosition.BackBottom, false)
+                .Build());
+
+        // Visiting stack has a regular soldier at FrontTop and the hero (leader) at BackBottom.
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            capital.Entrance,
+            TestHelpers.StackUnitGrid(defs, [(partySoldier, GridPosition.FrontTop), (leader, GridPosition.BackBottom)]),
+            movementPoints: 20);
+
+        // Regular city has no visiting hero and no guardian, only a defender at BackCenter.
+        WorldCityDefinition cityDef = TestHelpers.SimpleCityDefinition(
+            new WorldCityDefinitionId(WorldRace.Human, 2),
+            WorldResourceSet.Empty);
+        WorldCity city = TestHelpers.SimpleCity(
+            new WorldFortificationId("city"),
+            cityDef,
+            player.Id,
+            new WorldPosition(11, 11),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(cityDefender, GridPosition.BackCenter, false)
+                .Build());
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithDefinition(guardianDef)
+            .WithDefinition(cityDef)
+            .WithPlayer(player)
+            .WithCapital(capital)
+            .WithCity(city)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        // 1. Capital WITH visiting hero -> focus lands on the hero (leader at BackBottom), not partySoldier at FrontTop.
+        ManagementScreenViewModel capitalWithHero = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(capitalWithHero);
+
+        await WaitUntilAsync(
+            () => window.FocusManager?.GetFocusedElement() is Button { DataContext: UnitGridSlotViewModel focused } &&
+                  focused.UnitId == leader.Id,
+            "Initial city focus did not land on the visiting hero.");
+
+        // 2. Exit the hero from the capital, then reopen Capital -> focus lands on the Capital Guardian (not capitalSoldier).
+        ((CityTabViewModel)capitalWithHero.SelectedTab!).ExitStackCommand.Execute(null);
+        await WaitUntilAsync(
+            () => gameModel.Snapshot.WorldState.Stacks[stack.Id].Position != capital.Entrance,
+            "Stack did not exit capital.");
+        ManagementScreenViewModel capitalNoHero = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(capitalNoHero);
+
+        await WaitUntilAsync(
+            () => window.FocusManager?.GetFocusedElement() is Button { DataContext: UnitGridSlotViewModel focused } &&
+                  focused.UnitId == guardian.Id,
+            "Initial capital focus without hero did not land on the capital guardian.");
+
+        // 3. Regular city without hero or guardian -> focus lands on the garrison defender.
+        ManagementScreenViewModel regularCity = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, city.Id);
+        gameViewModel.ShowScreen(regularCity);
+
+        await WaitUntilAsync(
+            () => window.FocusManager?.GetFocusedElement() is Button { DataContext: UnitGridSlotViewModel focused } &&
+                  focused.UnitId == cityDefender.Id,
+            "Initial city focus without hero did not land on the garrison defender.");
+    }
+
+    [AvaloniaTest]
+    public async Task World_TriangleButton_ShowsAndHidesObjectInfoLikeRightClick()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) =
+            await CreateWorldHarnessAsync(sb, includeCapital: true);
+
+        // Center camera on Alpha (12, 12) so the virtual cursor at screen center rests on Alpha.
+        WorldPosition alphaTile = new(12, 12);
+        worldView.Camera.LookAt(WorldTransform.ToWorldPoint(alphaTile));
+        await SkipFramesAsync(2);
+
+        Assert.That(world.PositionInfo, Is.Null);
+        Assert.That(worldView.PositionInfoPopup.IsOpen, Is.False);
+
+        // Holding Triangle (Y) behaves like right mouse button down: shows object info popup.
+        reader.Snapshot = Snapshot(y: true);
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => world.PositionInfo is WorldStackInfoViewModel && worldView.PositionInfoPopup.IsOpen,
+            "Holding Triangle did not show object info popup on the world map.");
+
+        // Releasing Triangle behaves like right mouse button up: hides object info popup.
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => world.PositionInfo is null && !worldView.PositionInfoPopup.IsOpen,
+            "Releasing Triangle did not hide object info popup on the world map.");
+
+        // Holding L2 + Triangle opens Spellbook and does NOT trigger right-click object info.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, y: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel },
+            "L2 + Triangle did not open Spellbook.");
+        Assert.That(world.PositionInfo, Is.Null);
     }
 }

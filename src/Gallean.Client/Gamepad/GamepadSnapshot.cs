@@ -19,7 +19,12 @@ internal readonly record struct GamepadSnapshot(
     bool RightShoulder = false,
     int RightStickX = 0,
     int RightStickY = 0,
-    bool Select = false)
+    bool Select = false,
+    bool LeftShoulder = false,
+    bool X = false,
+    bool LeftTrigger = false,
+    GamepadGlyphStyle GlyphStyle = GamepadGlyphStyle.Xbox,
+    bool RightTrigger = false)
 {
     public const int DefaultDeadZone = 8000;
     private const double AxisMaxValue = 32767.0;
