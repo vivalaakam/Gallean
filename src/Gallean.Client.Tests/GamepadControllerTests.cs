@@ -2730,4 +2730,492 @@ public sealed class GamepadControllerTests
             "L2 + Triangle did not open Spellbook.");
         Assert.That(world.PositionInfo, Is.Null);
     }
+
+    [AvaloniaTest]
+    public async Task BattleScreen_L2AndR2Chords_WorkEndToEnd()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        UnitDefinition leaderDef = TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 60, damage: 10) with
+        {
+            Category = UnitCategory.Leader,
+            LeaderCategory = UnitLeaderCategory.Fighter,
+            Leadership = 2
+        };
+        UnitDefinition allyDef = TestHelpers.SimpleUnitDefinition("ally", maxHitpoints: 50, initiative: 50, damage: 5);
+        UnitDefinition ally2Def = TestHelpers.SimpleUnitDefinition("ally2", maxHitpoints: 50, initiative: 45, damage: 5);
+        UnitDefinition enemyDef = TestHelpers.SimpleUnitDefinition("enemy", maxHitpoints: 30, initiative: 30, damage: 5);
+
+        GlobalVariables globals = new() { BattleInitiativeVariance = 0, BattleDamageVariance = 0 };
+        WorldMap map = TestHelpers.SimpleMap(1, 1);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+
+        (GameSession session, IEngineContext engine) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithGlobals(globals)
+            .WithDefinition(leaderDef)
+            .WithDefinition(allyDef)
+            .WithDefinition(ally2Def)
+            .WithDefinition(enemyDef)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .BuildSession();
+
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        BattleUnitId leaderId = new(1);
+        BattleUnitId allyId = new(2);
+        BattleUnitId ally2Id = new(3);
+        BattleUnitId enemyId = new(4);
+
+        BattleUnit leader = TestHelpers.SimpleBattleUnit(leaderId, null, leaderDef.Id, BattleSide.Attacker, hitpoints: 100);
+        BattleUnit ally = TestHelpers.SimpleBattleUnit(allyId, null, allyDef.Id, BattleSide.Attacker, hitpoints: 50);
+        BattleUnit ally2 = TestHelpers.SimpleBattleUnit(ally2Id, null, ally2Def.Id, BattleSide.Attacker, hitpoints: 50);
+        BattleUnit enemy = TestHelpers.SimpleBattleUnit(enemyId, null, enemyDef.Id, BattleSide.Defender, hitpoints: 30);
+
+        BattleState battleState = new BattleStateBuilder(engine.Definitions)
+            .Add(leader)
+            .Add(ally)
+            .Add(ally2)
+            .Add(enemy)
+            .Build(
+                new BattleModifiers(
+                    new BattleSideModifiers(ExperiencePercent: 0, AccuracyBonus: 0, RandomDamageBonus: 0, CanRetreat: true),
+                    BattleSideModifiers.None),
+                TestHelpers.SimpleBattleInfo());
+
+        EngineContext battleEngine = new(new RandomProvider(0), engine.Definitions, engine.UnitStats, GameScenarioProvider.Empty, globals);
+        await gameModel.RunAsync(() =>
+        {
+            gameModel.Session.StartBattle(new BattleSession(
+                battleEngine,
+                battleState,
+                NullBattleUnitUpgradeResolver.Instance,
+                _ => { },
+                isAttackerAi: false,
+                isDefenderAi: true,
+                canAutoResolve: true,
+                new WorldPosition(0, 0)));
+        });
+        BattleModel battle = Assert.NotNull(gameModel.ActiveBattle);
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite sprite = assetBuilder.CreateSprite(SKColors.Gray, 80, 120);
+        Sprite depthSprite = assetBuilder.CreateSprite(SKColors.Gray, 80, 120);
+        Sprite background = sprite with { Depth = depthSprite.Image, Normal = depthSprite.Image, Albedo = depthSprite.Image };
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [sprite]);
+        Animation attackAnimation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: 1, SecondTriggerFrame: 0),
+            [sprite]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.BattleBackground ? background : sprite, long.MaxValue)
+            .ResolveAnimation(key => key switch
+            {
+                AssetAnimationKey.BattleUnit { Pose: AssetAnimationKey.BattleUnitPose.Attack } => attackAnimation,
+                AssetAnimationKey.BattleEffect => null,
+                _ => animation
+            }, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        BattleScreenViewModel battleVm = new(
+            gameModel,
+            battle,
+            gameViewModel,
+            testAssets,
+            NullAssetPreloader.Instance,
+            MusicQueue.Create([new AssetSoundKey.BattleMusic(Variant: 0) { ModId = null }], isLooping: true),
+            new RandomProvider(0));
+
+        window.Show();
+        gameViewModel.ShowScreen(battleVm);
+        await battleVm.CompleteTransitionAsync();
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<BattleScreenView>().Any(), "BattleScreenView did not attach.");
+        BattleScreenView battleView = window.GetVisualDescendants().OfType<BattleScreenView>().First();
+        battleView.Battlefield.IsVisible = false;
+        await SkipFramesAsync(2);
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(battleVm), (gameViewModel.TopScreen as ErrorScreenViewModel)?.Message ?? gameViewModel.TopScreen?.GetType().Name);
+
+        // Complete side-switch animation after UpdateSidesAsync finishes setting Positions.
+        bool sideSwitchTriggered = false;
+        battleVm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(BattleScreenViewModel.SideSwitchState) && battleVm.SideSwitchState is not null)
+            {
+                sideSwitchTriggered = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (battleVm.SideSwitchState is not null)
+                    {
+                        battleVm.CompleteSideSwitchAsync().FileAndForget();
+                    }
+                }, DispatcherPriority.Send);
+            }
+        };
+
+        // 1. L2 + Circle (B) opens battle log.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, b: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(() => gameViewModel.TopScreen is BattleLogPopupViewModel, "L2 + Circle did not open battle log.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after closing log.");
+
+        // 2. L2 + Cross (A) switches sides.
+        BattlePosition initialBattlePosition = gameViewModel.Settings.BattlePosition;
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, a: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () => sideSwitchTriggered && gameViewModel.Settings.BattlePosition != initialBattlePosition && battleVm.SideSwitchState is null,
+            "L2 + Cross did not switch battle sides.");
+
+        // 3. L2 + Triangle (Y) opens instant resolve confirmation.
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, y: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + Triangle did not open instant resolve prompt.");
+        gameViewModel.TopScreen!.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after canceling instant resolve.");
+
+        // 4. R2 + Triangle (Y) makes leader Wait -> turn passes to ally.
+        Assert.That(gameModel.Snapshot.BattleState!.CurrentUnitId, Is.EqualTo(leaderId));
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, y: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                return gameModel.Snapshot.BattleState!.CurrentUnitId == allyId;
+            },
+            "R2 + Triangle did not execute Wait.");
+
+        // 5. R2 + Square (X) makes ally Defend -> turn passes to ally2.
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                return gameModel.Snapshot.BattleState!.CurrentUnitId == ally2Id;
+            },
+            "R2 + Square did not execute Defend.");
+
+        // 6. R2 + Circle (B) makes ally2 Skip -> AI enemy acts, then turn returns to waiting leader.
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, b: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                if (gameViewModel.TopScreen is ErrorScreenViewModel err)
+                {
+                    Assert.Fail(err.Message);
+                }
+                return gameModel.Snapshot.BattleState is { } s && s.CurrentUnitId == leaderId;
+            },
+            "R2 + Circle did not execute Skip.");
+
+        // 7. R2 + Cross (A) makes leader Retreat.
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(rightTrigger: true, a: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                return gameModel.Snapshot.BattleState!.GetUnit(leaderId).IsRetreating();
+            },
+            "R2 + Cross did not execute Retreat.");
+
+        // 8. L2 + Square (X) toggles auto-battle on and off.
+        Assert.That(battleVm.IsAutoBattle, Is.False);
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(() => battleVm.IsAutoBattle, "L2 + Square did not enable auto-battle.");
+
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
+        await WaitForPollAsync(reader);
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        await WaitUntilAsync(() => !battleVm.IsAutoBattle, "L2 + Square did not disable auto-battle.");
+    }
+
+    [AvaloniaTest]
+    public async Task BattleScreen_GamepadCursor_OnlyTargetsValidUnitsAndExecutesOnCross()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        UnitDefinition archerDef = TestHelpers.SimpleUnitDefinition("archer", maxHitpoints: 100, initiative: 60, damage: 15) with
+        {
+            Attack = TestHelpers.SimpleAttack(new UnitAttackDefinitionId("archer"), initiative: 60, damage: 15, accuracy: 100, reach: UnitAttackReach.Any)
+        };
+        UnitDefinition clericDef = TestHelpers.SimpleUnitDefinition("cleric", maxHitpoints: 100, initiative: 50, damage: 0) with
+        {
+            Attack = TestHelpers.SimpleAttack(new UnitAttackDefinitionId("cleric"), initiative: 50, damage: 0, accuracy: 100, reach: UnitAttackReach.Any) with
+            {
+                Type = UnitAttackType.Heal,
+                Heal = 30
+            }
+        };
+        UnitDefinition allyDef = TestHelpers.SimpleUnitDefinition("ally", maxHitpoints: 100, initiative: 20, damage: 5);
+        UnitDefinition enemyDef = TestHelpers.SimpleUnitDefinition("enemy", maxHitpoints: 100, initiative: 30, damage: 5);
+
+        GlobalVariables globals = new() { BattleInitiativeVariance = 0, BattleDamageVariance = 0 };
+        WorldMap map = TestHelpers.SimpleMap(1, 1);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+
+        (GameSession session, IEngineContext engine) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithGlobals(globals)
+            .WithDefinition(archerDef)
+            .WithDefinition(clericDef)
+            .WithDefinition(allyDef)
+            .WithDefinition(enemyDef)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .BuildSession();
+
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        BattleUnitId archerId = new(1);
+        BattleUnitId clericId = new(2);
+        BattleUnitId allyId = new(3);
+        BattleUnitId enemy1Id = new(4);
+        BattleUnitId enemy2Id = new(5);
+
+        BattleUnit archer = TestHelpers.SimpleBattleUnit(archerId, null, archerDef.Id, BattleSide.Attacker, hitpoints: 70);
+        BattleUnit cleric = TestHelpers.SimpleBattleUnit(clericId, null, clericDef.Id, BattleSide.Attacker, hitpoints: 100);
+        BattleUnit ally = TestHelpers.SimpleBattleUnit(allyId, null, allyDef.Id, BattleSide.Attacker, hitpoints: 40);
+        BattleUnit enemy1 = TestHelpers.SimpleBattleUnit(enemy1Id, null, enemyDef.Id, BattleSide.Defender, hitpoints: 100);
+        BattleUnit enemy2 = TestHelpers.SimpleBattleUnit(enemy2Id, null, enemyDef.Id, BattleSide.Defender, hitpoints: 100);
+
+        BattleState battleState = new BattleStateBuilder(engine.Definitions)
+            .Add(archer, GridPosition.FrontTop)
+            .Add(ally, GridPosition.FrontBottom)
+            .Add(cleric, GridPosition.BackCenter)
+            .Add(enemy1, GridPosition.FrontTop)
+            .Add(enemy2, GridPosition.FrontBottom)
+            .Build(BattleModifiers.None, TestHelpers.SimpleBattleInfo());
+
+        EngineContext battleEngine = new(new RandomProvider(0), engine.Definitions, engine.UnitStats, GameScenarioProvider.Empty, globals);
+        await gameModel.RunAsync(() =>
+        {
+            gameModel.Session.StartBattle(new BattleSession(
+                battleEngine,
+                battleState,
+                NullBattleUnitUpgradeResolver.Instance,
+                _ => { },
+                isAttackerAi: false,
+                isDefenderAi: true,
+                canAutoResolve: true,
+                new WorldPosition(0, 0)));
+        });
+        BattleModel battle = Assert.NotNull(gameModel.ActiveBattle);
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite sprite = assetBuilder.CreateSprite(SKColors.Gray, 80, 120);
+        Sprite depthSprite = assetBuilder.CreateSprite(SKColors.Gray, 80, 120);
+        Sprite background = sprite with { Depth = depthSprite.Image, Normal = depthSprite.Image, Albedo = depthSprite.Image };
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [sprite]);
+        Animation attackAnimation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: 1, SecondTriggerFrame: 0),
+            [sprite]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.BattleBackground ? background : sprite, long.MaxValue)
+            .ResolveAnimation(key => key switch
+            {
+                AssetAnimationKey.BattleUnit { Pose: AssetAnimationKey.BattleUnitPose.Attack } => attackAnimation,
+                AssetAnimationKey.BattleEffect => null,
+                _ => animation
+            }, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new() { Snapshot = Snapshot() };
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        BattleScreenViewModel battleVm = new(
+            gameModel,
+            battle,
+            gameViewModel,
+            testAssets,
+            NullAssetPreloader.Instance,
+            MusicQueue.Create([new AssetSoundKey.BattleMusic(Variant: 0) { ModId = null }], isLooping: true),
+            new RandomProvider(0));
+
+        window.Show();
+        gameViewModel.ShowScreen(battleVm);
+        await battleVm.CompleteTransitionAsync();
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<BattleScreenView>().Any(), "BattleScreenView did not attach.");
+        BattleScreenView battleView = window.GetVisualDescendants().OfType<BattleScreenView>().First();
+        battleView.Battlefield.IsVisible = false;
+        await WaitForPollAsync(reader);
+
+        // 1. Archer's turn: cursor automatically targets enemy1 (Defender FrontTop), never an ally.
+        await WaitUntilAsync(
+            () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Defender, GridPosition.FrontTop),
+            "Archer's initial gamepad target should be enemy1 (Defender FrontTop).");
+        Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(enemy1Id));
+
+        // Pressing Left (toward allies) must NOT move selection onto an ally.
+        await TapAsync(reader, Snapshot(dpadLeft: true));
+        await SkipFramesAsync(2);
+        Assert.That(battleVm.SelectedTargetTile, Is.EqualTo(new BattleGridTile(BattleSide.Defender, GridPosition.FrontTop)));
+
+        // Pressing Down moves selection to enemy2 (Defender FrontBottom).
+        await TapAsync(reader, Snapshot(dpadDown: true));
+        await WaitUntilAsync(
+            () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Defender, GridPosition.FrontBottom),
+            "D-pad Down did not move selection to enemy2.");
+        Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(enemy2Id));
+
+        // Pressing Cross (A) attacks enemy2 and passes turn to cleric.
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                return gameModel.Snapshot.BattleState!.CurrentUnitId == clericId;
+            },
+            "Cross (A) did not execute archer's attack on enemy2.");
+        Assert.That(gameModel.Snapshot.BattleState!.GetUnit(enemy2Id).Hitpoints, Is.EqualTo(85));
+        Assert.That(gameModel.Snapshot.BattleState!.GetUnit(enemy1Id).Hitpoints, Is.EqualTo(100));
+
+        // 2. Cleric's turn (healer): cursor automatically targets wounded ally (archer at Attacker FrontTop), never enemies.
+        await WaitUntilAsync(
+            () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Attacker, GridPosition.FrontTop),
+            "Cleric's initial gamepad target should be wounded archer (Attacker FrontTop).");
+        Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(archerId));
+
+        // Pressing Right (toward enemies) must NOT move selection onto an enemy.
+        await TapAsync(reader, Snapshot(dpadRight: true));
+        await SkipFramesAsync(2);
+        Assert.That(battleVm.SelectedTargetTile, Is.EqualTo(new BattleGridTile(BattleSide.Attacker, GridPosition.FrontTop)));
+
+        // Pressing Down moves selection to wounded ally (Attacker FrontBottom), skipping full-HP cleric.
+        await TapAsync(reader, Snapshot(dpadDown: true));
+        await WaitUntilAsync(
+            () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Attacker, GridPosition.FrontBottom),
+            "D-pad Down did not move healer selection to wounded ally.");
+        Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(allyId));
+
+        // Pressing Cross (A) heals ally (40 -> 70 HP).
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                return gameModel.Snapshot.BattleState!.GetUnit(allyId).Hitpoints == 70;
+            },
+            "Cross (A) did not execute cleric's heal on wounded ally.");
+    }
 }
