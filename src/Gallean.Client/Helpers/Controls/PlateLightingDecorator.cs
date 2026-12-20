@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 
 namespace Gallean.Client;
 
@@ -20,13 +22,17 @@ internal sealed class PlateLightingDecorator : Decorator
     private const double PointerLightHeight = 60;
     private const double PointerLightIntensity = 1.2;
     private const double PointerLightRadius = 140;
+
     public static readonly StyledProperty<RelativePoint> KeyLightOriginProperty =
         AvaloniaProperty.Register<PlateLightingDecorator, RelativePoint>(nameof(KeyLightOrigin), new RelativePoint(0.03, 0.3, RelativeUnit.Relative));
 
+    private static readonly TimeSpan FrameInterval = TimeSpan.FromSeconds(1.0 / AnimationRate.Sprites.FramesPerSecond);
+
+    private readonly Stopwatch clock = new();
     private TopLevel? topLevel;
+    private DispatcherTimer? timer;
     private Point? pointer;
     private TimeSpan time;
-    private bool frameRequested;
 
     public RelativePoint KeyLightOrigin
     {
@@ -41,13 +47,16 @@ internal sealed class PlateLightingDecorator : Decorator
         topLevel = TopLevel.GetTopLevel(this);
         topLevel?.AddHandler(PointerMovedEvent, OnTopLevelPointerMoved, RoutingStrategies.Tunnel, true);
         topLevel?.AddHandler(PointerExitedEvent, OnTopLevelPointerExited, RoutingStrategies.Direct, true);
-        RequestFrame();
+        clock.Restart();
+        UpdateLighting();
+        SyncTimer();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
 
+        StopTimer();
         topLevel?.RemoveHandler(PointerMovedEvent, OnTopLevelPointerMoved);
         topLevel?.RemoveHandler(PointerExitedEvent, OnTopLevelPointerExited);
         topLevel = null;
@@ -67,7 +76,7 @@ internal sealed class PlateLightingDecorator : Decorator
         if (e.Property == ScreenPanel.IsTopmostProperty)
         {
             UpdateLighting();
-            RequestFrame();
+            SyncTimer();
         }
     }
 
@@ -81,25 +90,50 @@ internal sealed class PlateLightingDecorator : Decorator
         pointer = null;
     }
 
-    private void RequestFrame()
+    private void SyncTimer()
     {
-        if (!frameRequested && topLevel is not null && ScreenPanel.GetIsTopmost(this))
+        if (topLevel is not null && ScreenPanel.GetIsTopmost(this))
         {
-            frameRequested = true;
-            topLevel.RequestAnimationFrame(OnFrame);
+            StartTimer();
+        }
+        else
+        {
+            StopTimer();
         }
     }
 
-    private void OnFrame(TimeSpan frameTime)
+    private void StartTimer()
     {
-        frameRequested = false;
-
-        if (topLevel is not null)
+        if (timer is not null)
         {
-            time = frameTime;
-            UpdateLighting();
-            RequestFrame();
+            return;
         }
+
+        timer = new DispatcherTimer(FrameInterval, DispatcherPriority.Background, OnTick);
+    }
+
+    private void StopTimer()
+    {
+        if (timer is null)
+        {
+            return;
+        }
+
+        timer.Stop();
+        timer.Tick -= OnTick;
+        timer = null;
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        if (topLevel is null || !ScreenPanel.GetIsTopmost(this))
+        {
+            StopTimer();
+            return;
+        }
+
+        time = clock.Elapsed;
+        UpdateLighting();
     }
 
     private void UpdateLighting()

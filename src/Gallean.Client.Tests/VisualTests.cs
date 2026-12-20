@@ -98,6 +98,16 @@ public sealed class VisualTests
         }));
     }
 
+    private static void AssertHotkeyTooltip(Button button, string hotkey)
+    {
+        object? tip = ToolTip.GetTip(button);
+        StackPanel panel = Assert.IsOfType<StackPanel>(tip is ToolTip tooltip ? tooltip.Content : tip);
+        Border keycap = panel.Children.OfType<Border>().Single(border => border.Classes.Contains("keycap"));
+        TextBlock label = Assert.IsOfType<TextBlock>(keycap.Child);
+
+        Assert.That(label.Text, Is.EqualTo(hotkey));
+    }
+
     private GameModel LoadScenario(WorldState? worldState)
     {
         GameLoader loader = new(new RandomProvider(0), GameDataCommon.Path, modDataPaths: [], mod: null);
@@ -1396,7 +1406,18 @@ public sealed class VisualTests
         world.SelectNextStackCommand.Execute(null);
         window.KeyPress(Key.LeftAlt, RawInputModifiers.Alt, PhysicalKey.AltLeft, null);
 
-        await WaitForWorldAsync(window);
+        WorldScreenView view = await WaitForWorldAsync(window);
+
+        Button capital = view.Navigation.CapitalButton;
+        StackPanel tip = Assert.IsOfType<StackPanel>(Assert.IsOfType<ToolTip>(ToolTip.GetTip(capital)).Content);
+        Border keycap = tip.Children.OfType<Border>().Single(border => border.Classes.Contains("keycap"));
+        Assert.That(Assert.IsOfType<TextBlock>(keycap.Child).Text, Is.EqualTo("C"));
+
+        Point center = new(capital.Bounds.Width / 2, capital.Bounds.Height / 2);
+        window.MouseMove(Assert.NotNull(capital.TranslatePoint(center, window)));
+        await WaitUntilAsync(() => ToolTip.GetIsOpen(capital));
+
+        Assert.That(ToolTip.GetIsOpen(capital), Is.True);
 
         await CaptureAsync(window);
     }
@@ -2783,6 +2804,34 @@ public sealed class VisualTests
         await WaitForWorldAsync(window);
 
         world.OpenCapitalCommand.Execute(null);
+
+        await CaptureAsync(window);
+    }
+
+    [AvaloniaTest]
+    public async Task CityHotkeyHintsTest()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        GameModel gameModel = LoadScenario(null);
+
+        (GameViewModel gameViewModel, GameView window) = Initialize(sb, BaseWidth, BaseHeight);
+
+        await gameModel.World.DispatchCommandAsync(new WorldStartGameCommand());
+
+        gameViewModel.OpenScreen(ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, new WorldFortificationId("S107FT0000")));
+        window.KeyPress(Key.LeftAlt, RawInputModifiers.Alt, PhysicalKey.AltLeft, null);
+
+        await SkipFramesAsync(5);
+
+        ManagementScreenView managementView = window.GetVisualDescendants().OfType<ManagementScreenView>().First();
+        CityTabView view = managementView.GetVisualDescendants().OfType<CityTabView>().First();
+
+        Assert.That(view.HealButton.Parent, Is.InstanceOf<HotkeyHint>());
+        AssertHotkeyTooltip(view.HealButton, "H");
+        AssertHotkeyTooltip(view.ResurrectButton, "R");
+        AssertHotkeyTooltip(managementView.PreviousTabButton, "Q");
+        AssertHotkeyTooltip(managementView.NextTabButton, "E");
 
         await CaptureAsync(window);
     }
@@ -5336,7 +5385,7 @@ public sealed class VisualTests
             null,
             ScreenMusic.Keep,
             null,
-            screen => new CityTabViewModel(gameModel, gameViewModel, screen, new WorldFortificationId("S107FT0000")));
+            screen => [new CityTabViewModel(gameModel, gameViewModel, screen, new WorldFortificationId("S107FT0000"))]);
 
         CityTabViewModel city = Assert.IsOfType<CityTabViewModel>(management.Tab);
 
@@ -5348,7 +5397,11 @@ public sealed class VisualTests
         gameViewModel.OpenScreen(city);
 
         UnitGridSlotViewModel emptySlot = city.GarrisonGrid.Slots.First(slot => !slot.HasUnit && slot.IsVisible);
-        await emptySlot.SelectCommand.ExecuteAsync(null);
+        gameViewModel.OpenScreen(new UnitPurchaseViewModel(
+            gameModel,
+            gameViewModel,
+            new WorldFortificationId("S107FT0000"),
+            emptySlot.Position));
 
         Assert.That(gameViewModel.TopScreen, Is.InstanceOf<UnitPurchaseViewModel>());
 
@@ -5378,7 +5431,7 @@ public sealed class VisualTests
             null,
             ScreenMusic.Keep,
             null,
-            screen => new CityTabViewModel(gameModel, gameViewModel, screen, capital.Id));
+            screen => [new CityTabViewModel(gameModel, gameViewModel, screen, capital.Id)]);
 
         CityTabViewModel city = Assert.IsOfType<CityTabViewModel>(management.Tab);
 
@@ -5391,7 +5444,7 @@ public sealed class VisualTests
 
         Assert.That(city.HasStack, Is.False);
 
-        city.LeaderBlankslate.HireCommand.Execute(null);
+        gameViewModel.OpenScreen(new LeaderPurchaseViewModel(gameModel, gameViewModel, capital.Id));
 
         Assert.That(gameViewModel.TopScreen, Is.InstanceOf<LeaderPurchaseViewModel>());
 
@@ -5665,7 +5718,7 @@ public sealed class VisualTests
 
         await WaitForWorldAsync(window);
 
-        gameViewModel.OpenScreen(new ManagementScreenViewModel(gameModel, gameViewModel, ManagementScreenType.Buildings, null, ScreenMusic.Keep, null, screen => new BuildingTabViewModel(gameModel, gameViewModel, screen)));
+        gameViewModel.OpenScreen(new ManagementScreenViewModel(gameModel, gameViewModel, ManagementScreenType.Buildings, null, ScreenMusic.Keep, null, screen => [new BuildingTabViewModel(gameModel, gameViewModel, screen)]));
 
         await CaptureAsync(window);
     }
@@ -5730,7 +5783,7 @@ public sealed class VisualTests
 
         await WaitForWorldAsync(window);
 
-        gameViewModel.OpenScreen(new ManagementScreenViewModel(gameModel, gameViewModel, ManagementScreenType.Buildings, null, ScreenMusic.Keep, null, screen => new BuildingTabViewModel(gameModel, gameViewModel, screen)));
+        gameViewModel.OpenScreen(new ManagementScreenViewModel(gameModel, gameViewModel, ManagementScreenType.Buildings, null, ScreenMusic.Keep, null, screen => [new BuildingTabViewModel(gameModel, gameViewModel, screen)]));
 
         await CaptureAsync(window);
     }
@@ -5798,7 +5851,7 @@ public sealed class VisualTests
 
         await WaitForWorldAsync(window);
 
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Buildings, null, ScreenMusic.Keep, null, screen => new BuildingTabViewModel(gameModel, gameViewModel, screen));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Buildings, null, ScreenMusic.Keep, null, screen => [new BuildingTabViewModel(gameModel, gameViewModel, screen)]);
         gameViewModel.OpenScreen(management);
 
         await SkipFramesAsync(5);

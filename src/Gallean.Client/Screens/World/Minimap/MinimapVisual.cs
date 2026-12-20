@@ -100,7 +100,7 @@ internal sealed partial class MinimapVisual : AbstractAnimatedVisual
             redraw = true;
         }
 
-        if (redraw)
+        if (redraw && IsEffectivelyVisible)
         {
             redrawRequested = false;
 

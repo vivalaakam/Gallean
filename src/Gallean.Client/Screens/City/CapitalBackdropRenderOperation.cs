@@ -12,7 +12,8 @@ internal sealed class CapitalBackdropRenderOperation(
     IAssetProvider assets,
     AssetSpriteKey key,
     double blurStrength,
-    double edgeFadeWidth) : ICustomDrawOperation
+    double edgeFadeWidth,
+    CapitalBackdropCache cache) : ICustomDrawOperation
 {
     public Rect Bounds => bounds;
 
@@ -39,7 +40,14 @@ internal sealed class CapitalBackdropRenderOperation(
             using ISkiaSharpApiLease lease = context.GetSkiaApiLease();
 
             SKCanvas canvas = lease.SkCanvas;
-            SKImage image = sprite.Value.Image;
+            SKImage? cachedImage = cache.Get(canvas, bounds, viewport, sprite.Value);
+
+            if (cachedImage is null)
+            {
+                return;
+            }
+
+            SKImage image = cachedImage;
 
             SKMatrix transform = SKMatrix.CreateScaleTranslation(
                 (float)(viewport.Width / image.Width),

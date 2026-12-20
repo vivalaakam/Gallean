@@ -131,7 +131,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         UnitGridSlotViewModel source = FindSlot(screen.StackGrid, GridPosition.FrontCenter);
@@ -227,7 +227,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         UnitGridSlotViewModel source = FindSlot(screen.StackGrid, GridPosition.FrontCenter);
@@ -316,7 +316,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         InventoryItemViewModel source = screen.InventoryTransfer.Inventory.Items[0];
@@ -399,7 +399,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         InventoryItemViewModel source = screen.InventoryTransfer.OtherInventory.Items[0];
@@ -469,7 +469,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         Assert.That(screen.TabHeader, Is.EqualTo("Exchange"));
@@ -617,7 +617,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         screen.DragDrop.BeginDrag(FindSlot(screen.StackGrid, GridPosition.FrontBottom).Reference);
@@ -727,7 +727,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         screen.DragDrop.BeginDrag(screen.InventoryTransfer.Inventory.Items[0].GroupReference);
@@ -810,7 +810,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         Assert.That(screen.TransferAllCommand.CanExecute(InventoryTransferDirection.ToOther), Is.True);
@@ -891,7 +891,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         await screen.InventoryTransfer.TransferItemAsync(screen.InventoryTransfer.Inventory.Items[0].GroupReference);
@@ -983,7 +983,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         screen.DragDrop.BeginDrag(screen.InventoryTransfer.OtherInventory.Items[0].Reference);
@@ -1092,7 +1092,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         screen.DragDrop.BeginDrag(screen.InventoryTransfer.OtherInventory.Items[0].Reference);
@@ -1168,7 +1168,7 @@ public sealed class ExchangeTabViewModelTests
 
         GameModel gameModel = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
-        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id));
+        ManagementScreenViewModel management = new(gameModel, gameViewModel, ManagementScreenType.Exchange, null, ScreenMusic.Keep, null, owner => [new ExchangeTabViewModel(gameModel, gameViewModel, owner, stack.Id, otherStack.Id)]);
         ExchangeTabViewModel screen = Assert.IsOfType<ExchangeTabViewModel>(management.Tab);
 
         management.RenameLeaderCommand.Execute(screen.OtherLeader);

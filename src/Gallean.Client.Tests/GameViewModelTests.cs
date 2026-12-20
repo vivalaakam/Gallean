@@ -1,7 +1,11 @@
 using Gallean.Entities.GameData;
 using System.Collections.Immutable;
 using System.IO.Compression;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Gallean.Common;
 using Gallean.Configuration;
 using Gallean.Engine;
@@ -3169,5 +3173,63 @@ public sealed class GameViewModelTests
         Assert.That(gameViewModel.Screens, Is.EqualTo(screens));
         Assert.That(world.IsOpen, Is.True);
         Assert.That(world.GameModel.ModId, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task CommandW_OpensExitPromptWithoutDuplicatingAndSupportsNonLatinLayout()
+    {
+        using Sandbox sb = Sandbox.Create();
+        using GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new() { DataContext = gameViewModel };
+
+        try
+        {
+            window.Show();
+            MainMenuScreenViewModel mainMenu = new(gameViewModel, saves: []);
+            gameViewModel.ShowScreen(mainMenu);
+            Dispatcher.UIThread.RunJobs();
+
+            window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Meta);
+            Dispatcher.UIThread.RunJobs();
+
+            ExitPromptViewModel exitPrompt = Assert.IsOfType<ExitPromptViewModel>(gameViewModel.TopScreen);
+            Assert.That(gameViewModel.Screens.OfType<ExitPromptViewModel>().Count(), Is.EqualTo(1));
+
+            window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Meta);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That(gameViewModel.TopScreen, Is.SameAs(exitPrompt));
+            Assert.That(gameViewModel.Screens.OfType<ExitPromptViewModel>().Count(), Is.EqualTo(1));
+
+            exitPrompt.CloseCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(gameViewModel.TopScreen, Is.SameAs(mainMenu));
+
+            KeyEventArgs nonLatinArgs = new()
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Source = window,
+                Key = Key.None,
+                PhysicalKey = PhysicalKey.W,
+                KeyModifiers = KeyModifiers.Meta,
+            };
+            window.RaiseEvent(nonLatinArgs);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That(nonLatinArgs.Handled, Is.True);
+            ExitPromptViewModel secondPrompt = Assert.IsOfType<ExitPromptViewModel>(gameViewModel.TopScreen);
+
+            await secondPrompt.ExitCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
     }
 }
