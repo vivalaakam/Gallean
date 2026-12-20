@@ -69,6 +69,7 @@ internal sealed partial class WorldScreenViewModel :
         RegisterSnapshotGatedCommands(
             SelectStackItemCommand,
             EndTurnCommand,
+            RequestEndTurnCommand,
             ActivateStackActionCommand,
             InspectStackCommand,
             ContinuePathCommand,
@@ -121,6 +122,8 @@ internal sealed partial class WorldScreenViewModel :
 
     [ObservableProperty]
     public partial IReadOnlyList<WorldQuickcastSlotViewModel> QuickcastSlots { get; private set; } = [];
+
+    internal int QuickcastSlotCount { get; private set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(FastForwardCommand))]
@@ -1107,6 +1110,30 @@ internal sealed partial class WorldScreenViewModel :
     }
 
     [RelayCommand(CanExecute = nameof(CanDispatchCommand))]
+    private Task RequestEndTurnAsync()
+    {
+        if (Game.Settings.ConfirmEndTurn)
+        {
+            Game.OpenScreen(new ConfirmPromptViewModel(
+                TrSpans("End turn"),
+                TrSpans("Do you want to end the current turn?"),
+                Tr("End turn"),
+                ConfirmPromptType.Primary,
+                async () =>
+                {
+                    if (EndTurnCommand.CanExecute(null))
+                    {
+                        await EndTurnCommand.ExecuteAsync(null);
+                    }
+                }));
+
+            return Task.CompletedTask;
+        }
+
+        return EndTurnAsync();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDispatchCommand))]
     private async Task EndTurnAsync()
     {
         SelectActionInternal(null);
@@ -1850,6 +1877,7 @@ internal sealed partial class WorldScreenViewModel :
     {
         WorldResourceSet resources = WorldState.Players[ViewPlayerId].Resources;
         WorldGetQuickcastInfoCommand.Result info = ResolveQuickcastInfo();
+        QuickcastSlotCount = info.Slots.Length;
         List<WorldQuickcastSlotViewModel> slots = [];
 
         for (int slot = 0; slot < info.Slots.Length; slot++)

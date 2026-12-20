@@ -1165,6 +1165,34 @@ internal static class Theme
         public static Color CursorHaloColor { get; } = Color.FromArgb(120, 0, 0, 0);
     }
 
+
+    public static class Medallion
+    {
+        public static Color GoldColor { get; } = Color.FromRgb(122, 84, 46);
+        public static Color GoldLightColor { get; } = Color.FromRgb(200, 156, 92);
+        public static Color GoldDarkColor { get; } = Color.FromRgb(48, 30, 14);
+        public static Color StoneColor { get; } = Color.FromRgb(40, 40, 39);
+        public static Color ChannelColor { get; } = Color.FromRgb(24, 24, 23);
+        public static Color ShineColor { get; } = Color.FromRgb(255, 244, 214);
+        public static Color SlotColor { get; } = Color.FromRgb(26, 16, 10);
+        public static Color BorderBackdropColor { get; } = Color.FromRgb(22, 12, 7);
+        public static Color InsetColor { get; } = Color.FromRgb(10, 8, 6);
+        public static Color HaloColor { get; } = Color.FromArgb(110, 0, 0, 0);
+        public static Color FaceColor { get; } = Color.FromRgb(2, 3, 5);
+        public static Color FaceEdgeColor { get; } = Color.FromRgb(3, 22, 28);
+        public static Color FaceGlowColor { get; } = Color.FromRgb(40, 98, 104);
+        public static Color FaceHoverEdgeColor { get; } = Color.FromRgb(6, 34, 42);
+        public static Color FaceHoverGlowColor { get; } = Color.FromRgb(70, 140, 150);
+        public static Color FaceLitColor { get; } = Color.FromRgb(20, 110, 140);
+        public static Color FaceLitEdgeColor { get; } = Color.FromRgb(60, 180, 205);
+        public static Color FaceLitGlowColor { get; } = Color.FromRgb(170, 236, 246);
+        public static Color FaceLitHoverColor { get; } = Color.FromRgb(30, 130, 160);
+        public static Color FaceLitHoverEdgeColor { get; } = Color.FromRgb(90, 200, 224);
+        public static Color FaceLitHoverGlowColor { get; } = Color.FromRgb(210, 248, 252);
+        public static Color FaceOverlayColor { get; } = Color.FromArgb(60, 2, 3, 5);
+        public static Color InkColor { get; } = Color.FromRgb(238, 240, 242);
+    }
+
     public static class IronSocket
     {
         public static Color IconColor { get; } = Color.FromRgb(220, 211, 172);

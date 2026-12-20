@@ -57,6 +57,8 @@ internal sealed partial class StackTabViewModel
     public DropZoneViewModel SpellDropZone { get; } = new();
     public DropZoneViewModel DismissDropZone { get; } = new();
     public IReadOnlyList<DropZoneViewModel> DropZones { get; }
+    public event Action<UnitGridSlotReference>? FocusSlotRequested;
+
     [ObservableProperty]
     public partial bool IsBagVisible { get; private set; }
 
@@ -73,7 +75,16 @@ internal sealed partial class StackTabViewModel
     public partial UnitActionType? TargetedAction { get; private set; }
 
     [ObservableProperty]
+    public partial WorldItemId? TargetedItemId { get; private set; }
+
+    [ObservableProperty]
     public partial string? TargetingPromptText { get; private set; }
+
+    public bool IsTargeting => TargetedAction is not null || TargetedItemId is not null;
+
+    partial void OnTargetedActionChanged(UnitActionType? value) => OnPropertyChanged(nameof(IsTargeting));
+
+    partial void OnTargetedItemIdChanged(WorldItemId? value) => OnPropertyChanged(nameof(IsTargeting));
 
     async Task IInventoryProvider.InvokeItemAsync(InventorySlotReference source)
     {
@@ -277,6 +288,51 @@ internal sealed partial class StackTabViewModel
         }
     }
 
+    internal void BeginUseItem(WorldItemId itemId)
+    {
+        if (currentStack is null)
+        {
+            return;
+        }
+
+        TargetedAction = null;
+        TargetedItemId = itemId;
+        RefreshView();
+    }
+
+    internal bool CanUseItemOnUnit(WorldItemId itemId)
+    {
+        return !IsTargeting &&
+               currentStack is { } stack &&
+               FindStackItem(stack, itemId) is { } item &&
+               BuildUseItemHighlight(stack, item).Count > 0;
+    }
+
+    internal bool CanEquipItemInSlot(WorldItemId itemId, LeaderEquipmentSlot slot)
+    {
+        return !IsTargeting &&
+               currentStack is { } stack &&
+               FindStackItem(stack, itemId) is { } item &&
+               !GameModel.World.DryRunCommand(new WorldEquipItemCommand(stack.Id, item.Id, slot)).Failed;
+    }
+
+    internal async Task EquipItemInSlotAsync(WorldItemId itemId, LeaderEquipmentSlot slot)
+    {
+        if (currentStack is not { } stack ||
+            FindStackItem(stack, itemId) is not { } item)
+        {
+            return;
+        }
+
+        await TryDispatchWorldActionAsync(new WorldEquipItemCommand(stack.Id, item.Id, slot));
+        RefreshView();
+    }
+
+    private static WorldItem? FindStackItem(WorldStack stack, WorldItemId itemId)
+    {
+        return stack.Inventory.Items.FirstOrDefault(item => item.Id == itemId);
+    }
+
     private bool CanDropOnGround(WorldStack stack)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
@@ -360,24 +416,131 @@ internal sealed partial class StackTabViewModel
 
     async Task<bool> IUnitGridSelectionProvider.TryInvokeUnitSlotAsync(UnitGridSlotReference target)
     {
-        if (TargetedAction is not null && currentStack is not null)
+        if (TargetedAction is not null)
         {
-            await ApplyTargetedActionAsync(TargetedAction.Value, currentStack, target.Position);
+            if (currentStack is not null)
+            {
+                await ApplyTargetedActionAsync(TargetedAction.Value, currentStack, target.Position);
+            }
 
             return true;
         }
-        else
+
+        if (TargetedItemId is { } itemId)
         {
-            return false;
+            if (currentStack is not null)
+            {
+                WorldItem? item = FindStackItem(currentStack, itemId);
+
+                if (item is not null)
+                {
+                    await UseItemOnUnitAsync(currentStack, item, target.Position);
+                }
+
+                TargetedItemId = null;
+                RefreshView();
+            }
+
+            return true;
         }
+
+        if (unitSelection.Selected is { } source)
+        {
+            if (source == target)
+            {
+                ClearSelection();
+            }
+            else
+            {
+                await MoveSelectedUnitAsync(source, target);
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     async Task IUnitGridSelectionProvider.InvokeEmptySlotAsync(UnitGridSlotReference target)
     {
-        if (TargetedAction is not null)
+        if (TargetedAction is not null || TargetedItemId is not null)
         {
             CancelTargeting();
         }
+        else if (unitSelection.Selected is { } source)
+        {
+            await MoveSelectedUnitAsync(source, target);
+        }
+    }
+
+    private async Task MoveSelectedUnitAsync(UnitGridSlotReference source, UnitGridSlotReference target)
+    {
+        WorldUnitId? movedUnitId = currentStack?.Units[source.Position]?.Id;
+
+        if (await ((IUnitGridSelectionProvider)this).MoveUnitAsync(source, target))
+        {
+            unitSelection.ClearSelection();
+            RefreshView();
+
+            UnitGridSlotReference focusTarget = FindUnitSlot(movedUnitId) ?? target;
+            FocusSlotRequested?.Invoke(focusTarget);
+        }
+    }
+
+    private UnitGridSlotReference? FindUnitSlot(WorldUnitId? unitId)
+    {
+        if (unitId is null)
+        {
+            return null;
+        }
+
+        foreach (UnitGridSlotViewModel slot in UnitGrid.Slots)
+        {
+            if (slot.IsVisible && slot.UnitId == unitId)
+            {
+                return slot.Reference;
+            }
+        }
+
+        return null;
+    }
+
+    internal UnitGridSlotReference? GetInitialFocusSlot()
+    {
+        if (currentStack is null)
+        {
+            return null;
+        }
+
+        foreach ((WorldUnit unit, GridPosition _) in currentStack.Units.GetUnits())
+        {
+            if (GameModel.Definitions.GetUnit(unit.DefinitionId).Leadership is > 0 &&
+                UnitGrid.Slots.FirstOrDefault(slot => slot.UnitId == unit.Id && slot.IsVisible) is { } leaderSlot)
+            {
+                return leaderSlot.Reference;
+            }
+        }
+
+        return UnitGrid.Slots.FirstOrDefault(slot => slot.UnitId is not null && slot.IsVisible)?.Reference;
+    }
+
+    internal bool CanExecuteUnitMenuAction(UnitActionType type, UnitGridSlotReference target, WorldUnitId unitId)
+    {
+        return TargetedAction is null &&
+               currentStack?.Units[target.Position] is { } unit &&
+               unit.Id == unitId &&
+               IsActionTarget(type, unit);
+    }
+
+    internal async Task<bool> TryExecuteUnitMenuActionAsync(UnitActionType type, UnitGridSlotReference target, WorldUnitId unitId)
+    {
+        if (!CanExecuteUnitMenuAction(type, target, unitId) || currentStack is null)
+        {
+            return false;
+        }
+
+        await ApplyTargetedActionAsync(type, currentStack, target.Position);
+        return true;
     }
 
     void IUnitGridSelectionProvider.OnUnitSelectionChanged()
@@ -414,6 +577,10 @@ internal sealed partial class StackTabViewModel
         if (TargetedAction is not null)
         {
             TargetingPromptText = FormatTargetingPrompt(TargetedAction.Value);
+        }
+        else if (TargetedItemId is { } itemId)
+        {
+            TargetingPromptText = FormatItemTargetingPrompt(stack, itemId);
         }
         else
         {
@@ -487,6 +654,8 @@ internal sealed partial class StackTabViewModel
             UnitGridSlotReference source => BuildMoveHighlight(stack, source),
             IItemDragSourceReference source => BuildUseItemHighlight(stack, GetItemAt(stack, source)),
             null when TargetedAction is not null => BuildTargetHighlight(stack, TargetedAction.Value),
+            null when TargetedItemId is { } itemId => BuildUseItemHighlight(stack, FindStackItem(stack, itemId)),
+            null when unitSelection.Selected is { } selected => BuildMoveHighlight(stack, selected),
             _ => new HashSet<GridPosition>()
         };
     }
@@ -730,9 +899,15 @@ internal sealed partial class StackTabViewModel
 
     public override bool TryCancel()
     {
-        if (TargetedAction is not null)
+        if (TargetedAction is not null || TargetedItemId is not null)
         {
             CancelTargeting();
+
+            return true;
+        }
+        else if (unitSelection.Selected is not null)
+        {
+            ClearSelection();
 
             return true;
         }
@@ -746,7 +921,19 @@ internal sealed partial class StackTabViewModel
     private void CancelTargeting()
     {
         TargetedAction = null;
+        TargetedItemId = null;
         RefreshView();
+    }
+
+    protected override void OnSelectionChanged(bool isSelected)
+    {
+        if (!isSelected && (TargetedAction is not null || TargetedItemId is not null || unitSelection.Selected is not null))
+        {
+            TargetedAction = null;
+            TargetedItemId = null;
+            unitSelection.ClearSelection();
+            RefreshView();
+        }
     }
 
     private static string FormatTargetingPrompt(UnitActionType type)
@@ -756,6 +943,19 @@ internal sealed partial class StackTabViewModel
             UnitActionType.Dismiss => Tr("Select a unit to dismiss it."),
             UnitActionType.LockType => Tr("Select a unit to lock its type.")
         };
+    }
+
+    private string? FormatItemTargetingPrompt(WorldStack stack, WorldItemId itemId)
+    {
+        if (FindStackItem(stack, itemId) is not { } item)
+        {
+            return null;
+        }
+
+        ItemDefinition definition = GameModel.Definitions.GetItem(item.DefinitionId);
+        string name = GameModel.Texts.GetGlobalText(definition.NameTextId).Text;
+
+        return Tr("Select a unit to use {0} on.", name);
     }
 
     private bool HasActionTarget(UnitActionType type)

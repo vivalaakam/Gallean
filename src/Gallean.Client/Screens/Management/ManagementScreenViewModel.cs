@@ -22,19 +22,27 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
         FortificationId = fortificationId;
         Music = music;
         OpenSound = openSound;
-        Tab = createTab(this);
-        PlayerResources = new ResourceSetViewModel(WorldState.Players[ViewPlayerId].Resources, Tab.ResourceProjection);
+        Tabs = [createTab(this)];
+        SelectedTab = Tabs[0];
+        SelectedTab.IsSelected = true;
+        PlayerResources = new ResourceSetViewModel(WorldState.Players[ViewPlayerId].Resources, SelectedTab.ResourceProjection);
     }
 
     public ManagementScreenType Type { get; }
     public WorldFortificationId? FortificationId { get; }
-    public ManagementTabViewModel Tab { get; }
+    public IReadOnlyList<ManagementTabViewModel> Tabs { get; }
+    public ManagementTabViewModel Tab => SelectedTab;
 
     public override bool BlurBackdrop => true;
+    public override bool HideCursorInGamepadMode => SelectedTab is SpellbookTabViewModel;
 
     public override ScreenMusic Music { get; }
     public override AssetSoundKey? OpenSound { get; }
-    public override AssetSoundKey? CloseSound => Tab.CloseSound;
+    public override AssetSoundKey? CloseSound => SelectedTab.CloseSound;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HideCursorInGamepadMode))]
+    public partial ManagementTabViewModel SelectedTab { get; private set; }
 
     [ObservableProperty]
     public partial ResourceSetViewModel PlayerResources { get; private set; }
@@ -217,7 +225,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
 
     protected override bool TryClose()
     {
-        if (!Tab.TryCancel())
+        if (!SelectedTab.TryCancel())
         {
             CloseSelf();
         }
@@ -232,7 +240,30 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
 
     protected override void OnDispose()
     {
-        Tab.Dispose();
+        foreach (ManagementTabViewModel tab in Tabs)
+        {
+            tab.Dispose();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSelectPreviousTab))]
+    private void SelectPreviousTab()
+    {
+    }
+
+    private bool CanSelectPreviousTab()
+    {
+        return Tabs.Count > 1;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSelectNextTab))]
+    private void SelectNextTab()
+    {
+    }
+
+    private bool CanSelectNextTab()
+    {
+        return Tabs.Count > 1;
     }
 
     [RelayCommand]
