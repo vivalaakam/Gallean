@@ -394,6 +394,14 @@ internal sealed partial class GameView : Window
                 e.Handled = true;
             }
         }
+        else if (!e.Handled && e.KeyDeviceType == KeyDeviceType.Gamepad && e.Key == GamepadVirtualKeys.Start)
+        {
+            if (ViewModel is { } game)
+            {
+                game.ToggleGameMenuCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
     }
 
     private void OnHintsKeyUp(object? sender, KeyEventArgs e)

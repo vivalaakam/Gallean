@@ -48,6 +48,7 @@ internal sealed class GamepadController : IDisposable
 
         disposed = true;
         lastActiveWorld?.SetGamepadPanDirection(default);
+        lastActiveWorld?.SetGamepadZoomDirection(0);
         lastActiveWorld = null;
         pointerController.Dispose();
         GamepadScope.SetIsConnected(window, false);
@@ -78,6 +79,18 @@ internal sealed class GamepadController : IDisposable
             ulong timestamp = (ulong)Math.Max(0.0, frameClock.Now.TotalMilliseconds);
 
             GamepadSnapshot? snapshot = IsWindowActive() ? reader.ReadSnapshot() : null;
+
+            if (snapshot is { } rawSnapshot && SettingsScope.GetSettings(window).NintendoGamepadLayout)
+            {
+                snapshot = rawSnapshot with
+                {
+                    A = rawSnapshot.B,
+                    B = rawSnapshot.A,
+                    X = rawSnapshot.Y,
+                    Y = rawSnapshot.X
+                };
+            }
+
             bool isConnected = snapshot is not null;
             GamepadScope.SetIsConnected(window, isConnected);
 
@@ -98,6 +111,7 @@ internal sealed class GamepadController : IDisposable
             if (!ReferenceEquals(lastActiveWorld, activeWorld))
             {
                 lastActiveWorld?.SetGamepadPanDirection(default);
+                lastActiveWorld?.SetGamepadZoomDirection(0);
                 lastActiveWorld = activeWorld;
             }
 
@@ -106,8 +120,12 @@ internal sealed class GamepadController : IDisposable
 
             if (worldMode)
             {
-                Vector panVector = snapshot!.Value.ResolvePanVector();
+                int zoomDirection = snapshot!.Value.LeftTrigger
+                    ? (snapshot.Value.DpadUp ? 1 : snapshot.Value.DpadDown ? -1 : 0)
+                    : 0;
+                Vector panVector = snapshot.Value.ResolvePanVector(includeDpad: zoomDirection == 0);
                 bool suppressPointerClick = snapshot.Value.LeftTrigger || snapshot.Value.RightTrigger;
+                activeWorld!.SetGamepadZoomDirection(zoomDirection);
                 activeWorld!.SetGamepadPanDirection(panVector);
                 pointerController.Update(
                     snapshot.Value,
@@ -121,6 +139,7 @@ internal sealed class GamepadController : IDisposable
             else
             {
                 activeWorld?.SetGamepadPanDirection(default);
+                activeWorld?.SetGamepadZoomDirection(0);
                 pointerController.Deactivate(timestamp);
 
                 if (isConnected && (!wasConnected || events.Count > 0))

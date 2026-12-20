@@ -21,6 +21,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
     private bool allowPathBattles;
     private bool mapGrid;
     private bool confirmEndTurn;
+    private bool nintendoGamepadLayout;
 
     public SettingsScreenViewModel(GameViewModel gameViewModel)
     {
@@ -41,6 +42,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         allowPathBattles = gameViewModel.Settings.AllowPathBattles;
         mapGrid = gameViewModel.Settings.MapGrid;
         confirmEndTurn = gameViewModel.Settings.ConfirmEndTurn;
+        nintendoGamepadLayout = gameViewModel.Settings.NintendoGamepadLayout;
 
         gameViewModel.PropertyChanged += OnGamePropertyChanged;
     }
@@ -237,6 +239,18 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         }
     }
 
+    public bool NintendoGamepadLayout
+    {
+        get => nintendoGamepadLayout;
+        set
+        {
+            if (SetProperty(ref nintendoGamepadLayout, value))
+            {
+                Apply();
+            }
+        }
+    }
+
     public bool Windowed
     {
         get => gameViewModel.IsWindowed;
@@ -259,7 +273,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
 
     private void Apply()
     {
-        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn));
+        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout));
     }
 
     private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)

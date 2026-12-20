@@ -55,4 +55,9 @@ internal static class GamepadVirtualKeys
     internal const Key RightTriggerB = Key.MediaRed;
     internal const Key RightTriggerX = Key.MediaBlue;
     internal const Key RightTriggerY = Key.MediaYellow;
+
+    /// <summary>
+    /// The Start / Menu / Options button (opens/closes the pause and settings menu).
+    /// </summary>
+    internal const Key Start = Key.MediaGreen;
 }

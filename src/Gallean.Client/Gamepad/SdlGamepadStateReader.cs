@@ -36,31 +36,45 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private const int ControllerTypePs4 = 4;
     private const int ControllerTypePs5 = 7;
 
+    private readonly List<OpenedController> controllers = [];
+    private readonly Exception? initializationError;
+    private readonly ILog? log;
+    private readonly string? loadedLibraryName;
+
     private nint libraryHandle;
     private bool subSystemInitialized;
-    private readonly Exception? initializationError;
+    private bool disposed;
+    private bool loggedReadError;
+    private bool linuxClassicMode;
+    private bool triedLinuxClassicFallback;
+    private DateTimeOffset? linuxClassicRetryAt;
+    private GamepadGlyphStyle? lastActiveGlyphStyle;
 
     private delegate* unmanaged[Cdecl]<uint, int> initSubSystem;
     private delegate* unmanaged[Cdecl]<uint, void> quitSubSystem;
+    private delegate* unmanaged[Cdecl]<byte*, byte*, int> setHint;
+    private delegate* unmanaged[Cdecl]<void> pumpEvents;
     private delegate* unmanaged[Cdecl]<void> gameControllerUpdate;
     private delegate* unmanaged[Cdecl]<int> numJoysticks;
     private delegate* unmanaged[Cdecl]<int, int> isGameController;
+    private delegate* unmanaged[Cdecl]<int, int> joystickGetDeviceInstanceId;
     private delegate* unmanaged[Cdecl]<int, nint> gameControllerOpen;
     private delegate* unmanaged[Cdecl]<nint, void> gameControllerClose;
     private delegate* unmanaged[Cdecl]<nint, int> gameControllerGetAttached;
     private delegate* unmanaged[Cdecl]<nint, int, byte> gameControllerGetButton;
     private delegate* unmanaged[Cdecl]<nint, int, short> gameControllerGetAxis;
     private delegate* unmanaged[Cdecl]<nint, int> gameControllerGetType;
+    private delegate* unmanaged[Cdecl]<nint, nint> gameControllerName;
+    private delegate* unmanaged[Cdecl]<nint, nint> gameControllerMapping;
+    private delegate* unmanaged[Cdecl]<nint, void> sdlFree;
 
-    private nint controller;
-    private bool attached;
-    private bool disposed;
-
-    internal SdlGamepadStateReader()
+    internal SdlGamepadStateReader(ILog? log = null)
     {
+        this.log = log;
+
         try
         {
-            libraryHandle = LoadSdlLibrary();
+            (libraryHandle, loadedLibraryName) = LoadSdlLibrary();
 
             initSubSystem = (delegate* unmanaged[Cdecl]<uint, int>)NativeLibrary.GetExport(libraryHandle, "SDL_InitSubSystem");
             quitSubSystem = (delegate* unmanaged[Cdecl]<uint, void>)NativeLibrary.GetExport(libraryHandle, "SDL_QuitSubSystem");
@@ -73,9 +87,42 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             gameControllerGetButton = (delegate* unmanaged[Cdecl]<nint, int, byte>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerGetButton");
             gameControllerGetAxis = (delegate* unmanaged[Cdecl]<nint, int, short>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerGetAxis");
 
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_PumpEvents", out nint pumpEventsExport))
+            {
+                pumpEvents = (delegate* unmanaged[Cdecl]<void>)pumpEventsExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_JoystickGetDeviceInstanceID", out nint deviceInstanceIdExport))
+            {
+                joystickGetDeviceInstanceId = (delegate* unmanaged[Cdecl]<int, int>)deviceInstanceIdExport;
+            }
+
             if (NativeLibrary.TryGetExport(libraryHandle, "SDL_GameControllerGetType", out nint getTypeExport))
             {
                 gameControllerGetType = (delegate* unmanaged[Cdecl]<nint, int>)getTypeExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_GameControllerName", out nint nameExport))
+            {
+                gameControllerName = (delegate* unmanaged[Cdecl]<nint, nint>)nameExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_GameControllerMapping", out nint mappingExport))
+            {
+                gameControllerMapping = (delegate* unmanaged[Cdecl]<nint, nint>)mappingExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_free", out nint freeExport))
+            {
+                sdlFree = (delegate* unmanaged[Cdecl]<nint, void>)freeExport;
+            }
+
+            // Avalonia owns the OS window rather than SDL, so allow SDL to keep polling
+            // controllers even without an active SDL window.
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_SetHint", out nint setHintExport))
+            {
+                setHint = (delegate* unmanaged[Cdecl]<byte*, byte*, int>)setHintExport;
+                SetSdlHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS\0"u8, "1\0"u8);
             }
 
             int initResult = initSubSystem(SdlInitGameController);
@@ -86,6 +133,11 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             }
 
             subSystemInitialized = true;
+
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                log?.Write($"Gamepad subsystem initialized ({loadedLibraryName}): joysticks={numJoysticks()}.");
+            }
         }
         catch (Exception exception)
         {
@@ -110,79 +162,279 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
         try
         {
-            // Pump joystick/controller driver state before enumerating so hot-plugged and
-            // reconnected controllers are discovered by SDL_NumJoysticks.
+            // Pump SDL events and controller state before enumerating so hot-plugged and
+            // virtual controllers (e.g. Steam Virtual Gamepad / InputPlumber) are discovered.
+            if (pumpEvents != null)
+            {
+                pumpEvents();
+            }
+
             gameControllerUpdate();
 
-            bool openedNow = EnsureControllerOpened();
+            bool openedAny = SyncControllers();
 
-            if (controller == 0 || !attached)
+            if (controllers.Count == 0 && TryLinuxClassicFallback())
+            {
+                openedAny = SyncControllers();
+            }
+
+            if (controllers.Count == 0)
             {
                 return null;
             }
 
-            if (openedNow)
+            if (openedAny)
             {
                 gameControllerUpdate();
             }
 
-            if (gameControllerGetAttached(controller) != SdlTrue)
+            return ReadMergedSnapshot();
+        }
+        catch (Exception exception)
+        {
+            if (!loggedReadError)
             {
-                CloseController();
-                return null;
+                loggedReadError = true;
+                log?.Write($"Gamepad read failed: {exception}");
             }
 
-            return new GamepadSnapshot(
-                A: gameControllerGetButton(controller, ButtonA) == 1,
-                B: gameControllerGetButton(controller, ButtonB) == 1,
-                Y: gameControllerGetButton(controller, ButtonY) == 1,
-                Start: gameControllerGetButton(controller, ButtonStart) == 1,
-                DpadUp: gameControllerGetButton(controller, ButtonDpadUp) == 1,
-                DpadDown: gameControllerGetButton(controller, ButtonDpadDown) == 1,
-                DpadLeft: gameControllerGetButton(controller, ButtonDpadLeft) == 1,
-                DpadRight: gameControllerGetButton(controller, ButtonDpadRight) == 1,
-                LeftStickX: gameControllerGetAxis(controller, AxisLeftX),
-                LeftStickY: gameControllerGetAxis(controller, AxisLeftY),
-                RightShoulder: gameControllerGetButton(controller, ButtonRightShoulder) == 1,
-                RightStickX: gameControllerGetAxis(controller, AxisRightX),
-                RightStickY: gameControllerGetAxis(controller, AxisRightY),
-                Select: gameControllerGetButton(controller, ButtonBack) == 1 || gameControllerGetButton(controller, ButtonTouchpad) == 1,
-                LeftShoulder: gameControllerGetButton(controller, ButtonLeftShoulder) == 1,
-                X: gameControllerGetButton(controller, ButtonX) == 1,
-                LeftTrigger: gameControllerGetAxis(controller, AxisTriggerLeft) > TriggerDeadZone,
-                GlyphStyle: ResolveGlyphStyle(),
-                RightTrigger: gameControllerGetAxis(controller, AxisTriggerRight) > TriggerDeadZone);
-        }
-        catch
-        {
             return null;
         }
     }
 
-    private GamepadGlyphStyle ResolveGlyphStyle()
+    private void SetSdlHint(ReadOnlySpan<byte> name, ReadOnlySpan<byte> value)
     {
-        if (gameControllerGetType == null || controller == 0)
+        if (setHint == null)
         {
-            return GamepadGlyphStyle.Xbox;
+            return;
         }
 
-        return gameControllerGetType(controller) is ControllerTypePs3 or ControllerTypePs4 or ControllerTypePs5
-            ? GamepadGlyphStyle.PlayStation
-            : GamepadGlyphStyle.Xbox;
+        fixed (byte* hintName = name)
+        fixed (byte* hintValue = value)
+        {
+            setHint(hintName, hintValue);
+        }
     }
 
-    private bool EnsureControllerOpened()
+    private bool TryLinuxClassicFallback()
     {
-        if (controller != 0)
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || linuxClassicMode || setHint == null)
         {
             return false;
         }
 
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        if (triedLinuxClassicFallback)
+        {
+            if (linuxClassicRetryAt is null || now < linuxClassicRetryAt.Value)
+            {
+                return false;
+            }
+
+            linuxClassicRetryAt = null;
+        }
+        else
+        {
+            triedLinuxClassicFallback = true;
+            linuxClassicRetryAt = now + TimeSpan.FromSeconds(2);
+        }
+
+        // On some Linux distros (e.g. Fedora/ArmadaOS with sdl2-compat/SDL3), evdev
+        // skips virtual gamepads while classic /dev/input/js* exposes them cleanly.
+        quitSubSystem(SdlInitGameController);
+        SetSdlHint("SDL_JOYSTICK_LINUX_CLASSIC\0"u8, "1\0"u8);
+
+        if (initSubSystem(SdlInitGameController) != 0)
+        {
+            SetSdlHint("SDL_JOYSTICK_LINUX_CLASSIC\0"u8, "0\0"u8);
+            initSubSystem(SdlInitGameController);
+            return false;
+        }
+
+        if (pumpEvents != null)
+        {
+            pumpEvents();
+        }
+
+        gameControllerUpdate();
+
+        int classicCount = numJoysticks();
+
+        if (classicCount > 0)
+        {
+            linuxClassicMode = true;
+            linuxClassicRetryAt = null;
+            log?.Write($"Gamepad switched to classic Linux joystick mode ({loadedLibraryName}): joysticks={classicCount}.");
+            return true;
+        }
+
+        // No classic joysticks either: restore default evdev mode so udev hotplug still works.
+        quitSubSystem(SdlInitGameController);
+        SetSdlHint("SDL_JOYSTICK_LINUX_CLASSIC\0"u8, "0\0"u8);
+        initSubSystem(SdlInitGameController);
+        return false;
+    }
+
+    private GamepadSnapshot ReadMergedSnapshot()
+    {
+        bool a = false;
+        bool b = false;
+        bool x = false;
+        bool y = false;
+        bool start = false;
+        bool select = false;
+        bool leftShoulder = false;
+        bool rightShoulder = false;
+        bool leftTrigger = false;
+        bool rightTrigger = false;
+        bool dpadUp = false;
+        bool dpadDown = false;
+        bool dpadLeft = false;
+        bool dpadRight = false;
+        int leftStickX = 0;
+        int leftStickY = 0;
+        long leftStickMagSq = 0;
+        int rightStickX = 0;
+        int rightStickY = 0;
+        long rightStickMagSq = 0;
+        GamepadGlyphStyle? fallbackStyle = null;
+
+        foreach (OpenedController entry in controllers)
+        {
+            nint handle = entry.Handle;
+            bool curA = gameControllerGetButton(handle, ButtonA) == 1;
+            bool curB = gameControllerGetButton(handle, ButtonB) == 1;
+            bool curX = gameControllerGetButton(handle, ButtonX) == 1;
+            bool curY = gameControllerGetButton(handle, ButtonY) == 1;
+            bool curStart = gameControllerGetButton(handle, ButtonStart) == 1;
+            bool curSelect = gameControllerGetButton(handle, ButtonBack) == 1 || gameControllerGetButton(handle, ButtonTouchpad) == 1;
+            bool curLs = gameControllerGetButton(handle, ButtonLeftShoulder) == 1;
+            bool curRs = gameControllerGetButton(handle, ButtonRightShoulder) == 1;
+            bool curLt = gameControllerGetAxis(handle, AxisTriggerLeft) > TriggerDeadZone;
+            bool curRt = gameControllerGetAxis(handle, AxisTriggerRight) > TriggerDeadZone;
+            bool curUp = gameControllerGetButton(handle, ButtonDpadUp) == 1;
+            bool curDown = gameControllerGetButton(handle, ButtonDpadDown) == 1;
+            bool curLeft = gameControllerGetButton(handle, ButtonDpadLeft) == 1;
+            bool curRight = gameControllerGetButton(handle, ButtonDpadRight) == 1;
+            int curLx = gameControllerGetAxis(handle, AxisLeftX);
+            int curLy = gameControllerGetAxis(handle, AxisLeftY);
+            int curRx = gameControllerGetAxis(handle, AxisRightX);
+            int curRy = gameControllerGetAxis(handle, AxisRightY);
+
+            a |= curA;
+            b |= curB;
+            x |= curX;
+            y |= curY;
+            start |= curStart;
+            select |= curSelect;
+            leftShoulder |= curLs;
+            rightShoulder |= curRs;
+            leftTrigger |= curLt;
+            rightTrigger |= curRt;
+            dpadUp |= curUp;
+            dpadDown |= curDown;
+            dpadLeft |= curLeft;
+            dpadRight |= curRight;
+
+            long curLeftMagSq = (long)curLx * curLx + (long)curLy * curLy;
+
+            if (curLeftMagSq > leftStickMagSq)
+            {
+                leftStickMagSq = curLeftMagSq;
+                leftStickX = curLx;
+                leftStickY = curLy;
+            }
+
+            long curRightMagSq = (long)curRx * curRx + (long)curRy * curRy;
+
+            if (curRightMagSq > rightStickMagSq)
+            {
+                rightStickMagSq = curRightMagSq;
+                rightStickX = curRx;
+                rightStickY = curRy;
+            }
+
+            GamepadGlyphStyle style = ResolveGlyphStyle(handle);
+            fallbackStyle ??= style;
+
+            bool hasActivity = curA || curB || curX || curY || curStart || curSelect ||
+                               curLs || curRs || curLt || curRt ||
+                               curUp || curDown || curLeft || curRight ||
+                               curLeftMagSq > (long)GamepadSnapshot.DefaultDeadZone * GamepadSnapshot.DefaultDeadZone ||
+                               curRightMagSq > (long)GamepadSnapshot.DefaultDeadZone * GamepadSnapshot.DefaultDeadZone;
+
+            if (hasActivity)
+            {
+                lastActiveGlyphStyle = style;
+            }
+        }
+
+        return new GamepadSnapshot(
+            A: a,
+            B: b,
+            Y: y,
+            Start: start,
+            DpadUp: dpadUp,
+            DpadDown: dpadDown,
+            DpadLeft: dpadLeft,
+            DpadRight: dpadRight,
+            LeftStickX: leftStickX,
+            LeftStickY: leftStickY,
+            RightShoulder: rightShoulder,
+            RightStickX: rightStickX,
+            RightStickY: rightStickY,
+            Select: select,
+            LeftShoulder: leftShoulder,
+            X: x,
+            LeftTrigger: leftTrigger,
+            GlyphStyle: lastActiveGlyphStyle ?? fallbackStyle ?? GamepadGlyphStyle.Xbox,
+            RightTrigger: rightTrigger);
+    }
+
+    private GamepadGlyphStyle ResolveGlyphStyle(nint handle)
+    {
+        if (gameControllerGetType == null || handle == 0)
+        {
+            return GamepadGlyphStyle.Xbox;
+        }
+
+        return gameControllerGetType(handle) is ControllerTypePs3 or ControllerTypePs4 or ControllerTypePs5
+            ? GamepadGlyphStyle.PlayStation
+            : GamepadGlyphStyle.Xbox;
+    }
+
+    private bool SyncControllers()
+    {
+        for (int index = controllers.Count - 1; index >= 0; index--)
+        {
+            OpenedController entry = controllers[index];
+
+            if (gameControllerGetAttached(entry.Handle) != SdlTrue)
+            {
+                CloseControllerHandle(entry.Handle);
+                controllers.RemoveAt(index);
+            }
+        }
+
+        if (controllers.Count == 0)
+        {
+            lastActiveGlyphStyle = null;
+        }
+
         int count = numJoysticks();
+        bool openedAny = false;
 
         for (int index = 0; index < count; index++)
         {
             if (isGameController(index) != SdlTrue)
+            {
+                continue;
+            }
+
+            int instanceId = joystickGetDeviceInstanceId != null ? joystickGetDeviceInstanceId(index) : index;
+
+            if (HasControllerInstance(instanceId))
             {
                 continue;
             }
@@ -193,14 +445,15 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
                 if (handle != 0 && gameControllerGetAttached(handle) == SdlTrue)
                 {
-                    controller = handle;
-                    attached = true;
-                    return true;
+                    controllers.Add(new OpenedController(instanceId, handle));
+                    LogControllerInfo(handle, index, instanceId);
+                    openedAny = true;
+                    continue;
                 }
 
                 if (handle != 0)
                 {
-                    gameControllerClose(handle);
+                    CloseControllerHandle(handle);
                 }
             }
             catch
@@ -209,29 +462,85 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             }
         }
 
+        return openedAny;
+    }
+
+    private bool HasControllerInstance(int instanceId)
+    {
+        foreach (OpenedController entry in controllers)
+        {
+            if (entry.InstanceId == instanceId)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
-    private void CloseController()
+    private void LogControllerInfo(nint handle, int index, int instanceId)
     {
-        if (controller != 0)
+        if (log is null)
+        {
+            return;
+        }
+
+        string name = gameControllerName != null
+            ? Marshal.PtrToStringUTF8(gameControllerName(handle)) ?? string.Empty
+            : string.Empty;
+        int controllerType = gameControllerGetType != null ? gameControllerGetType(handle) : -1;
+        string mapping = string.Empty;
+
+        if (gameControllerMapping != null)
+        {
+            nint mappingPtr = gameControllerMapping(handle);
+
+            if (mappingPtr != 0)
+            {
+                try
+                {
+                    mapping = Marshal.PtrToStringUTF8(mappingPtr) ?? string.Empty;
+                }
+                finally
+                {
+                    if (sdlFree != null)
+                    {
+                        sdlFree(mappingPtr);
+                    }
+                }
+            }
+        }
+
+        log.Write($"Gamepad connected ({loadedLibraryName}): index={index}, id={instanceId}, name='{name}', type={controllerType}, mapping='{mapping}'.");
+    }
+
+    private void CloseAllControllers()
+    {
+        foreach (OpenedController entry in controllers)
+        {
+            CloseControllerHandle(entry.Handle);
+        }
+
+        controllers.Clear();
+        lastActiveGlyphStyle = null;
+    }
+
+    private void CloseControllerHandle(nint handle)
+    {
+        if (handle != 0)
         {
             try
             {
                 if (gameControllerClose != null)
                 {
-                    gameControllerClose(controller);
+                    gameControllerClose(handle);
                 }
             }
             catch
             {
                 // Ignore errors during close.
             }
-
-            controller = 0;
         }
-
-        attached = false;
     }
 
     public void Dispose()
@@ -242,7 +551,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
         }
 
         disposed = true;
-        CloseController();
+        CloseAllControllers();
 
         if (subSystemInitialized)
         {
@@ -268,7 +577,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
         }
     }
 
-    private static nint LoadSdlLibrary()
+    private static (nint Handle, string Name) LoadSdlLibrary()
     {
         string[] candidates = GetNativeLibraryNames();
 
@@ -276,7 +585,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
         {
             if (NativeLibrary.TryLoad(name, typeof(SdlGamepadStateReader).Assembly, searchPath: null, out nint handle))
             {
-                return handle;
+                return (handle, name);
             }
         }
 
@@ -292,9 +601,13 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
-            return ["libSDL2-2.0.so", "libSDL2-2.0.so.0"];
+            // Prefer the system-installed SDL2 (SONAME .0) so distro udev/hotplug integration
+            // works properly (e.g. SteamOS/ArmadaOS), falling back to a bundled libSDL2-2.0.so.
+            return ["libSDL2-2.0.so.0", "libSDL2-2.0.so"];
         }
 
         return ["libSDL2-2.0.dylib", "libSDL2.dylib"];
     }
+
+    private readonly record struct OpenedController(int InstanceId, nint Handle);
 }

@@ -70,14 +70,17 @@ internal readonly record struct GamepadSnapshot(
         return GamepadDirection.None;
     }
 
-    public Vector ResolvePanVector(int deadZone = DefaultDeadZone)
+    public Vector ResolvePanVector(int deadZone = DefaultDeadZone, bool includeDpad = true)
     {
-        double dpadX = (DpadRight ? 1.0 : 0.0) - (DpadLeft ? 1.0 : 0.0);
-        double dpadY = (DpadDown ? 1.0 : 0.0) - (DpadUp ? 1.0 : 0.0);
-
-        if (dpadX != 0 || dpadY != 0)
+        if (includeDpad)
         {
-            return new Vector(dpadX, dpadY).Normalize();
+            double dpadX = (DpadRight ? 1.0 : 0.0) - (DpadLeft ? 1.0 : 0.0);
+            double dpadY = (DpadDown ? 1.0 : 0.0) - (DpadUp ? 1.0 : 0.0);
+
+            if (dpadX != 0 || dpadY != 0)
+            {
+                return new Vector(dpadX, dpadY).Normalize();
+            }
         }
 
         return ResolveStickVector(RightStickX, RightStickY, deadZone, exponent: 1.0);

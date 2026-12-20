@@ -3584,4 +3584,198 @@ public sealed class GamepadControllerTests
         Assert.That(spellbookTab.SelectedSpell?.SpellId, Is.EqualTo(healId));
         Assert.That(spellbookTab.SelectedSpell?.Type, Is.EqualTo(SpellbookItemType.Known));
     }
+
+    [AvaloniaTest]
+    public async Task ManagementScreen_R1AndL1_SwitchTabsEvenWhenTabHasNoFocusableControls()
+    {
+        using CleanupList cleanupList = new();
+
+        GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            Width = 1366,
+            Height = 768
+        };
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0),
+            Buildings = new WorldPlayerBuildings([], []),
+            Spellbook = new WorldPlayerSpellbook([], [])
+        };
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<ManagementScreenView>().Any(), "ManagementScreenView did not attach.");
+
+        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        // Clear focus explicitly so events dispatch directly to window (e.g., empty VisitingStack / empty City).
+        window.FocusManager?.Focus(null);
+        Assert.That(management.SelectedTab, Is.InstanceOf<CityTabViewModel>());
+
+        // R1 -> VisitingStackTab (empty: no hero, no focusable controls)
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => management.SelectedTab is VisitingStackTabViewModel, "R1 did not switch from City to VisitingStack.");
+
+        // R1 again from empty VisitingStackTab -> BuildingTab (previously broken when ManagementScreenView did not listen on TopLevel)
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => management.SelectedTab is BuildingTabViewModel, "R1 did not switch from empty VisitingStack to BuildingTab.");
+
+        // R1 -> SpellbookTab
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => management.SelectedTab is SpellbookTabViewModel, "R1 did not switch from BuildingTab to SpellbookTab.");
+
+        // L1 -> back to BuildingTab
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => management.SelectedTab is BuildingTabViewModel, "L1 did not switch back to BuildingTab.");
+    }
+
+    [AvaloniaTest]
+    public async Task NintendoGamepadLayout_SwapsABAndXYButtons()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, GameViewModel gameViewModel, FakeGamepadStateReader reader) = CreateHarness(sb);
+
+        gameViewModel.UpdateSettings(gameViewModel.Settings with { NintendoGamepadLayout = true });
+        await gameViewModel.ShowMainMenuCommand.ExecuteAsync(null);
+        gameViewModel.OpenSettingsCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is SettingsScreenViewModel, "Settings screen did not open.");
+
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        List<Key> observedKeys = [];
+        window.AddHandler(InputElement.KeyDownEvent, (_, args) =>
+        {
+            if (args.KeyDeviceType == KeyDeviceType.Gamepad)
+            {
+                observedKeys.Add(args.Key);
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        // With NintendoGamepadLayout=true, X emits Triangle (Y) and Y emits Square (X).
+        await TapAsync(reader, Snapshot(x: true));
+        await TapAsync(reader, Snapshot(y: true));
+        Assert.That(observedKeys, Is.EqualTo(new[] { GamepadVirtualKeys.Triangle, GamepadVirtualKeys.Square }));
+
+        // Pressing A acts as Cancel (Escape) and closes the Settings screen.
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is MainMenuScreenViewModel, "Swapped A button did not cancel/close Settings screen.");
+
+        // Pressing B acts as Confirm (Enter) and activates the focused Main Menu button.
+        Button settingsButton = window.GetVisualDescendants()
+            .OfType<Button>()
+            .First(b => b.Command == gameViewModel.OpenSettingsCommand);
+        settingsButton.Focus();
+
+        await TapAsync(reader, Snapshot(b: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is SettingsScreenViewModel, "Swapped B button did not confirm/open Settings screen.");
+    }
+
+    [AvaloniaTest]
+    public async Task StartButton_OpensAndClosesPauseMenuFromWorldAndCity()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, GameViewModel gameViewModel, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb, includeCapital: true);
+
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        // From World Map: Start opens GameMenuViewModel (pause + settings).
+        await TapAsync(reader, Snapshot(start: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is GameMenuViewModel, "Start did not open GameMenu from World Map.");
+
+        // Pressing Start again closes GameMenuViewModel back to World Map.
+        await TapAsync(reader, Snapshot(start: true));
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, world), "Second Start did not close GameMenu back to World Map.");
+
+        // From City (ManagementScreenViewModel): Start opens GameMenuViewModel without closing the city underneath.
+        world.OpenCapitalCommand.Execute(null);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ManagementScreenViewModel, "Capital did not open.");
+
+        await TapAsync(reader, Snapshot(start: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is GameMenuViewModel, "Start did not open GameMenu from City screen.");
+
+        await TapAsync(reader, Snapshot(start: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ManagementScreenViewModel, "Second Start did not close GameMenu back to City screen.");
+    }
+
+    [AvaloniaTest]
+    public async Task World_LeftTriggerDpadUpDown_ZoomsCameraWithoutPanning()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (_, _, _, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+
+        double initialZoom = worldView.Camera.TargetZoom;
+        Point initialTarget = worldView.Camera.Target;
+
+        // L2 + D-pad Up zooms in without panning upward.
+        reader.Snapshot = Snapshot(leftTrigger: true, dpadUp: true);
+        await WaitUntilAsync(
+            () => worldView.Camera.TargetZoom > initialZoom * 1.1,
+            "L2 + D-pad Up did not zoom the world camera in.");
+
+        double zoomedIn = worldView.Camera.TargetZoom;
+        Assert.That(worldView.Camera.Target.Y, Is.EqualTo(initialTarget.Y).Within(2.0));
+
+        // L2 + D-pad Down zooms back out without panning downward.
+        reader.Snapshot = Snapshot(leftTrigger: true, dpadDown: true);
+        await WaitUntilAsync(
+            () => worldView.Camera.TargetZoom < zoomedIn * 0.9,
+            "L2 + D-pad Down did not zoom the world camera out.");
+
+        // Releasing stops zooming.
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        double stoppedZoom = worldView.Camera.TargetZoom;
+        await SkipFramesAsync(4);
+
+        Assert.That(worldView.Camera.TargetZoom, Is.EqualTo(stoppedZoom).Within(0.001));
+    }
 }

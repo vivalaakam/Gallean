@@ -352,6 +352,10 @@
               <CheckBox IsChecked="{Binding ConfirmEndTurn}" ToolTip.Tip="{local:Text 'Ask for confirmation before ending the turn.'}">
                 <TextBlock Text="{local:Text 'Confirm end turn'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
               </CheckBox>
+
+              <CheckBox IsChecked="{Binding NintendoGamepadLayout}" ToolTip.Tip="{local:Text 'Swap A/B and X/Y gamepad buttons to match Nintendo button labels.'}">
+                <TextBlock Text="{local:Text 'Nintendo button layout'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
+              </CheckBox>
             </StackPanel>
           </HeaderedContentControl>
         </Grid>

@@ -15,6 +15,7 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
     private DateTimeOffset nextRepeatAt;
     private bool heldEnter;
     private bool heldEscape;
+    private bool heldStart;
     private bool heldSquare;
     private bool heldTriangle;
     private bool heldLeftShoulder;
@@ -61,9 +62,16 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
             EmitButtonEvents(ref events, Key.Enter, current.A, was?.A ?? false, ref heldEnter);
         }
 
-        bool escapeNow = faceChordActive ? current.Start : (current.B || current.Start);
-        bool escapeWas = faceChordActive ? (was?.Start ?? false) : ((was?.B ?? false) || (was?.Start ?? false));
-        EmitButtonEvents(ref events, Key.Escape, escapeNow, escapeWas, ref heldEscape);
+        if (faceChordActive)
+        {
+            ReleaseButtonIfHeld(ref events, Key.Escape, ref heldEscape);
+        }
+        else
+        {
+            EmitButtonEvents(ref events, Key.Escape, current.B, was?.B ?? false, ref heldEscape);
+        }
+
+        EmitButtonEvents(ref events, GamepadVirtualKeys.Start, current.Start, was?.Start ?? false, ref heldStart);
 
         if (leftTriggerChord)
         {
@@ -194,6 +202,7 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
     {
         ReleaseButtonIfHeld(ref events, Key.Enter, ref heldEnter);
         ReleaseButtonIfHeld(ref events, Key.Escape, ref heldEscape);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Start, ref heldStart);
         ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Square, ref heldSquare);
         ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
         ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftShoulder, ref heldLeftShoulder);

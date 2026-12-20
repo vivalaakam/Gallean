@@ -21,7 +21,8 @@ public sealed record GameSettings(
     bool ReachHighlight = true,
     bool AllowPathBattles = true,
     bool MapGrid = false,
-    bool ConfirmEndTurn = true)
+    bool ConfirmEndTurn = true,
+    bool NintendoGamepadLayout = false)
 {
     public const int CurrentFormatVersion = 6;
     public const int MinVolume = 0;
@@ -55,7 +56,8 @@ public sealed record GameSettings(
         true,
         true,
         false,
-        true);
+        true,
+        false);
 
     [JsonPropertyName("soundVolume2")]
     public int SoundVolume { get; } = Math.Clamp(SoundVolume, MinVolume, MaxVolume);
@@ -84,7 +86,8 @@ public sealed record GameSettings(
         bool reachHighlight,
         bool allowPathBattles,
         bool mapGrid,
-        bool confirmEndTurn = true)
+        bool confirmEndTurn = true,
+        bool nintendoGamepadLayout = false)
     {
         return new GameSettings(
             CurrentFormatVersion,
@@ -104,6 +107,7 @@ public sealed record GameSettings(
             reachHighlight,
             allowPathBattles,
             mapGrid,
-            confirmEndTurn);
+            confirmEndTurn,
+            nintendoGamepadLayout);
     }
 }

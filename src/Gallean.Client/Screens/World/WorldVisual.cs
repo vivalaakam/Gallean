@@ -16,6 +16,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
 {
     private const double CameraSpeed = 2000.0;
     private const double ZoomStepFactor = 1.15;
+    private const double GamepadZoomRate = 1.65;
     private const double MapScalingBaseHeight = 540.0;
     private const double FastForwardRate = 2.0;
     private const double InterfaceScrollMargin = 4.0;
@@ -34,6 +35,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
     private WorldCamera camera = null!;
     private Point? panAnchor;
     private Vector gamepadPanDirection;
+    private int gamepadZoomDirection;
     private CleanupList? cleanupList;
     private bool redrawRequested = true;
     private bool lastFrameDidRedraw;
@@ -122,6 +124,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
 
         pressedKeys.Clear();
         gamepadPanDirection = default;
+        gamepadZoomDirection = 0;
         scrollHelper.HandleInputReleased();
         ambientSoundController.Stop();
     }
@@ -173,6 +176,26 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
                 scrollHelper.HandlePointerExited();
             }
         }
+    }
+
+    internal void SetGamepadZoomDirection(int direction)
+    {
+        if (direction != gamepadZoomDirection)
+        {
+            gamepadZoomDirection = direction;
+
+            if (direction != 0 && camera is not null && DataContext is WorldScreenViewModel { IsActive: true })
+            {
+                double factor = direction > 0 ? ZoomStepFactor : 1.0 / ZoomStepFactor;
+                camera.ZoomTo(camera.TargetZoom * factor, GetViewportCenter());
+                redrawRequested = true;
+            }
+        }
+    }
+
+    private Point GetViewportCenter()
+    {
+        return new Point(Bounds.Width / 2.0, Bounds.Height / 2.0);
     }
 
     private void OnTopLevelPreviewKeyDown(object? sender, KeyEventArgs e)
@@ -346,6 +369,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
     {
         pressedKeys.Clear();
         gamepadPanDirection = default;
+        gamepadZoomDirection = 0;
         scrollHelper.HandleInputReleased();
         panAnchor = null;
 
@@ -664,7 +688,18 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
             moved = camera.PanBy(velocity * (CameraSpeed * delta.TotalSeconds / camera.Zoom));
         }
 
-        return camera.Animate(delta) || moved;
+        bool zoomed = false;
+
+        if (gamepadZoomDirection != 0 && delta > TimeSpan.Zero)
+        {
+            double factor = Math.Pow(GamepadZoomRate, delta.TotalSeconds);
+            double nextZoom = gamepadZoomDirection > 0
+                ? camera.TargetZoom * factor
+                : camera.TargetZoom / factor;
+            zoomed = camera.ZoomTo(nextZoom, GetViewportCenter());
+        }
+
+        return camera.Animate(delta) || moved || zoomed;
     }
 
     private Vector GetKeyboardPanDirection()

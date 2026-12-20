@@ -119,7 +119,7 @@ internal sealed class App(ILog log, GCMemoryInfo memoryInfo) : Application
         AssetScope.SetAssets(gameView, assetProvider);
         AudioScope.SetAudio(gameView, audioPlayer);
 
-        SdlGamepadStateReader gamepadReader = new();
+        SdlGamepadStateReader gamepadReader = new(log);
 
         if (gamepadReader.InitializationError is not null)
         {

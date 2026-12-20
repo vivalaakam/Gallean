@@ -7,16 +7,33 @@ namespace Gallean.Client;
 
 internal sealed partial class ManagementScreenView : UserControl
 {
+    private IDisposable? topLevelKeyDownSubscription;
+
     public ManagementScreenView()
     {
         InitializeComponent();
-        AddHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+
+        TopLevel? topLevel = TopLevel.GetTopLevel(this);
+
+        if (topLevel is not null)
+        {
+            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
+        }
+
         UpdateGamepadState();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+
+        topLevelKeyDownSubscription?.Dispose();
+        topLevelKeyDownSubscription = null;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -40,7 +57,10 @@ internal sealed partial class ManagementScreenView : UserControl
 
     private void OnKeyDownTunnel(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || e.KeyDeviceType != KeyDeviceType.Gamepad || DataContext is not ManagementScreenViewModel viewModel)
+        if (e.Handled ||
+            e.KeyDeviceType != KeyDeviceType.Gamepad ||
+            DataContext is not ManagementScreenViewModel viewModel ||
+            !ReferenceEquals(viewModel.Game.TopScreen, viewModel))
         {
             return;
         }

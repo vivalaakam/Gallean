@@ -241,43 +241,51 @@ public sealed class GamepadKeyEmulatorTests
     }
 
     [Test]
-    public void Start_Press_EmitsEscapeDown()
+    public void Start_Press_EmitsStartDown()
     {
         GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
 
         IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(
             new GamepadSnapshot(false, false, false, true, false, false, false, false, 0, 0));
 
-        Assert.That(events, Is.EqualTo(new[] { new GamepadKeyEvent(Key.Escape, IsUp: false) }));
+        Assert.That(events, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.Start, IsUp: false) }));
     }
 
     [Test]
-    public void BAndStart_PressedTogether_EmitsSingleEscapeDownAndUp()
+    public void BAndStart_PressedTogether_EmitEscapeAndStartIndependently()
     {
         GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
 
         IReadOnlyList<GamepadKeyEvent> downEvents = emulator.ComputeKeyEvents(
             new GamepadSnapshot(false, true, false, true, false, false, false, false, 0, 0));
-        Assert.That(downEvents, Is.EqualTo(new[] { new GamepadKeyEvent(Key.Escape, IsUp: false) }));
+        Assert.That(downEvents, Is.EqualTo(new[]
+        {
+            new GamepadKeyEvent(Key.Escape, IsUp: false),
+            new GamepadKeyEvent(GamepadVirtualKeys.Start, IsUp: false)
+        }));
 
-        // Releasing B while Start stays held must not emit Escape up yet.
+        // Releasing B while Start stays held emits Escape up only.
         IReadOnlyList<GamepadKeyEvent> stillHeldEvents = emulator.ComputeKeyEvents(
             new GamepadSnapshot(false, false, false, true, false, false, false, false, 0, 0));
-        Assert.That(stillHeldEvents, Is.Empty);
+        Assert.That(stillHeldEvents, Is.EqualTo(new[] { new GamepadKeyEvent(Key.Escape, IsUp: true) }));
 
         IReadOnlyList<GamepadKeyEvent> upEvents = emulator.ComputeKeyEvents(Empty());
-        Assert.That(upEvents, Is.EqualTo(new[] { new GamepadKeyEvent(Key.Escape, IsUp: true) }));
+        Assert.That(upEvents, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.Start, IsUp: true) }));
     }
 
     [Test]
-    public void BAndStart_HeldOnDisconnect_EmitsSingleEscapeUp()
+    public void BAndStart_HeldOnDisconnect_EmitsEscapeAndStartUp()
     {
         GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
         emulator.ComputeKeyEvents(new GamepadSnapshot(false, true, false, true, false, false, false, false, 0, 0));
 
         IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(null);
 
-        Assert.That(events, Is.EqualTo(new[] { new GamepadKeyEvent(Key.Escape, IsUp: true) }));
+        Assert.That(events, Is.EqualTo(new[]
+        {
+            new GamepadKeyEvent(Key.Escape, IsUp: true),
+            new GamepadKeyEvent(GamepadVirtualKeys.Start, IsUp: true)
+        }));
     }
 
     [Test]

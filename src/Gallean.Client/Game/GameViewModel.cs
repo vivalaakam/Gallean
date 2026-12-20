@@ -1008,6 +1008,30 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
         TopScreen?.Close();
     }
 
+    [RelayCommand]
+    private void ToggleGameMenu()
+    {
+        if (TopScreen is GameMenuViewModel or SettingsScreenViewModel)
+        {
+            TopScreen.Close();
+        }
+        else if (TopScreen is MainMenuScreenViewModel)
+        {
+            OpenSettings();
+        }
+        else if (TopScreen is not ExitPromptViewModel)
+        {
+            GameModel? gameModel = activeGame ??
+                                   (TopScreen as AbstractGameScreenViewModel)?.GameModel ??
+                                   (RootScreen as AbstractGameScreenViewModel)?.GameModel;
+
+            if (gameModel is not null)
+            {
+                OpenScreen(new GameMenuViewModel(gameModel, this));
+            }
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanContinue))]
     private void Continue()
     {
