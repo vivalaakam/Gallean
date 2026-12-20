@@ -1,6 +1,7 @@
 .idea
 *.user
 /build
+/tmp
 /dist
 /src/**/bin/
 /src/**/obj/

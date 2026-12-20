@@ -226,6 +226,7 @@
             <MultiBinding Converter="{x:Static BoolConverters.And}">
               <Binding Path="IsSelected" />
               <Binding ElementName="Screen" Path="((local:SpellbookTabViewModel)DataContext).IsInForeground" />
+              <Binding ElementName="Screen" Path="((local:SpellbookTabViewModel)DataContext).IsDetailsVisible" />
             </MultiBinding>
           </Popup.IsOpen>
           <local:ModalFrameDecorator Width="340"
@@ -239,6 +240,8 @@
                       IsVisible="{Binding ActionText, Converter={x:Static ObjectConverters.IsNotNull}}"
                       PointerPressed="OnActionZonePointerPressed">
                 <local:PriceButton Classes="pill"
+                                   Focusable="False"
+                                   IsTabStop="False"
                                    local:PlateChrome.TextureSeed="1"
                                    Content="{Binding ActionText}"
                                    Status="{Binding Status}"
@@ -312,6 +315,8 @@
             <ContentControl Content="{Binding Status}" Classes="caption" IsVisible="{Binding Status.IsReasonVisible}" />
           </StackPanel>
           <local:PriceButton Grid.Column="2"
+                             Focusable="False"
+                             IsTabStop="False"
                              Content="{Binding ConstructText}"
                              Status="{Binding Status}"
                              Classes="pill"
@@ -352,8 +357,8 @@
                         Content="{Binding RequiredBuilding}"
                         ContentTemplate="{StaticResource RequiredBuildingTemplate}" />
 
-        <ScrollViewer Grid.Row="2" Background="Transparent" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-          <ItemsControl Margin="0,0,12,0" ItemsSource="{Binding Levels}" ItemTemplate="{StaticResource SpellLevelTemplate}">
+        <ScrollViewer Grid.Row="2" Focusable="False" Background="Transparent" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="LevelsControl" Margin="0,0,12,0" ItemsSource="{Binding Levels}" ItemTemplate="{StaticResource SpellLevelTemplate}">
             <local:Blankslate.Content>
               <TextBlock Text="{local:Text 'Your race has no spells.'}"
                          Classes="caption"

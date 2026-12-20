@@ -19,6 +19,8 @@ internal sealed partial class CityTabViewModel
 
     private readonly WorldFortificationId fortificationId;
     private readonly UnitGridSelectionViewModel unitSelection;
+    private UnitGridSlotReference? activeUnitSlot;
+    private bool isLeftTriggerHeld;
     private WorldFortification? fortification;
     private WorldStack? visitingStack;
     private WorldGetCityInfoCommand.Result cityInfo = new(Growth: null, HealError: null, ArmorBonus: 0, Regeneration: 0);
@@ -37,7 +39,7 @@ internal sealed partial class CityTabViewModel
         InventoryTransfer = new InventoryTransferViewModel(gameModel, this, this);
         DragDrop = new DragDropViewModel(gameModel, this);
         DropZones = [SpellDropZone, DismissDropZone];
-        LeaderBlankslate = new LeaderBlankslateViewModel(gameModel, gameViewModel, fortificationId);
+        LeaderBlankslate = new LeaderBlankslateViewModel(gameModel, gameViewModel, fortificationId, RequestFocusLeader);
 
         RefreshView();
 
@@ -47,6 +49,8 @@ internal sealed partial class CityTabViewModel
             UpgradeCommand,
             TransferAllCommand);
     }
+
+    public event Action<UnitGridSlotReference>? FocusSlotRequested;
 
     public override string TabHeader => Tr("City");
 
@@ -110,6 +114,67 @@ internal sealed partial class CityTabViewModel
 
     [ObservableProperty]
     public partial bool IsUiVisible { get; private set; } = true;
+
+    [ObservableProperty]
+    public partial bool HasActiveUnit { get; private set; }
+
+    [ObservableProperty]
+    public partial bool CanHealActiveUnit { get; private set; }
+
+    [ObservableProperty]
+    public partial bool CanResurrectActiveUnit { get; private set; }
+
+    [ObservableProperty]
+    public partial bool CanDismissActiveUnit { get; private set; }
+
+    [ObservableProperty]
+    public partial bool CanLockTypeActiveUnit { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsHealActionAvailable { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsResurrectActionAvailable { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsDismissActionAvailable { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsLockTypeActionAvailable { get; private set; }
+
+    internal void SetActiveUnitSlot(UnitGridSlotReference? slot)
+    {
+        if (activeUnitSlot != slot)
+        {
+            activeUnitSlot = slot;
+            UpdateActiveUnitActions();
+        }
+    }
+
+    internal void SetLeftTriggerHeld(bool held)
+    {
+        if (isLeftTriggerHeld != held)
+        {
+            isLeftTriggerHeld = held;
+            UpdateActiveUnitActions();
+        }
+    }
+
+    internal async Task<bool> TryExecuteActiveUnitActionAsync(UnitActionType type)
+    {
+        if (TargetedAction is not null || activeUnitSlot is not { } target)
+        {
+            return false;
+        }
+
+        if (!CanExecuteActionOnSlot(type, target))
+        {
+            return false;
+        }
+
+        await ApplyTargetedActionAsync(type, target);
+        return true;
+    }
 
     void IInventoryTransferProvider.OnItemTransferred()
     {
@@ -274,10 +339,90 @@ internal sealed partial class CityTabViewModel
         {
             CancelTargeting();
         }
+        else if (unitSelection.Selected is { } source)
+        {
+            await MoveSelectedUnitAsync(source, target);
+        }
         else if (GetGridType(target.Grid) == CityUnitGridType.Garrison && fortification is not null)
         {
-            Game.OpenScreen(new UnitPurchaseViewModel(GameModel, Game, fortificationId, target.Position));
+            GridPosition purchasePosition = target.Position;
+            Game.OpenScreen(new UnitPurchaseViewModel(
+                GameModel,
+                Game,
+                fortificationId,
+                purchasePosition,
+                () => RequestFocusGarrisonUnitAt(purchasePosition)));
         }
+    }
+
+    private void RequestFocusGarrisonUnitAt(GridPosition position)
+    {
+        UnitGridSlotViewModel? slot =
+            GarrisonGrid.Slots.FirstOrDefault(s => s.Position == position && s.UnitId is not null && s.IsVisible) ??
+            GarrisonGrid.Slots.FirstOrDefault(s => s.Position.Flank == position.Flank && s.UnitId is not null && s.IsVisible);
+
+        if (slot is not null)
+        {
+            FocusSlotRequested?.Invoke(slot.Reference);
+        }
+    }
+
+    public UnitGridSlotReference? GetInitialFocusSlot()
+    {
+        if (FindLeaderSlot() is { } leaderSlot)
+        {
+            return leaderSlot;
+        }
+
+        if (fortification is not null)
+        {
+            foreach ((WorldUnit unit, GridPosition _) in fortification.Garrison.GetUnits())
+            {
+                if (GameModel.Definitions.GetUnit(unit.DefinitionId).Category == UnitCategory.Guardian &&
+                    GarrisonGrid.Slots.FirstOrDefault(s => s.UnitId == unit.Id && s.IsVisible) is { } guardianSlot)
+                {
+                    return guardianSlot.Reference;
+                }
+            }
+
+            if (GarrisonGrid.Slots.FirstOrDefault(s => s.UnitId is not null && s.IsVisible) is { } defenderSlot)
+            {
+                return defenderSlot.Reference;
+            }
+        }
+
+        return null;
+    }
+
+    private void RequestFocusLeader()
+    {
+        if (FindLeaderSlot() is { } leaderSlot)
+        {
+            FocusSlotRequested?.Invoke(leaderSlot);
+        }
+    }
+
+    private UnitGridSlotReference? FindLeaderSlot()
+    {
+        if (visitingStack is null)
+        {
+            return null;
+        }
+
+        foreach ((WorldUnit unit, GridPosition pos) in visitingStack.Units.GetUnits())
+        {
+            if (GameModel.Definitions.GetUnit(unit.DefinitionId).Leadership is > 0)
+            {
+                UnitGridSlotViewModel? found = StackGrid.Slots.FirstOrDefault(s => s.UnitId == unit.Id && s.IsVisible) ??
+                                               StackGrid.Slots.FirstOrDefault(s => s.Position == pos && s.IsVisible);
+                if (found is not null)
+                {
+                    return found.Reference;
+                }
+            }
+        }
+
+        return null;
     }
 
     void IUnitGridSelectionProvider.OnUnitSelectionChanged()
@@ -454,6 +599,11 @@ internal sealed partial class CityTabViewModel
         {
             TargetedAction = type;
             RefreshView();
+
+            if (FindFirstActionTargetSlot(type) is { } firstTarget)
+            {
+                FocusSlotRequested?.Invoke(firstTarget);
+            }
         }
     }
 
@@ -462,6 +612,12 @@ internal sealed partial class CityTabViewModel
         if (TargetedAction is not null)
         {
             CancelTargeting();
+
+            return true;
+        }
+        else if (unitSelection.Selected is not null)
+        {
+            ClearSelection();
 
             return true;
         }
@@ -480,9 +636,10 @@ internal sealed partial class CityTabViewModel
 
     protected override void OnSelectionChanged(bool isSelected)
     {
-        if (!isSelected && TargetedAction is not null)
+        if (!isSelected && (TargetedAction is not null || unitSelection.Selected is not null))
         {
             TargetedAction = null;
+            unitSelection.ClearSelection();
             RefreshView();
         }
     }
@@ -559,10 +716,73 @@ internal sealed partial class CityTabViewModel
 
             return true;
         }
-        else
+
+        if (unitSelection.Selected is { } source)
         {
-            return false;
+            if (source == target)
+            {
+                ClearSelection();
+            }
+            else
+            {
+                await MoveSelectedUnitAsync(source, target);
+            }
+
+            return true;
         }
+
+        return false;
+    }
+
+    private async Task MoveSelectedUnitAsync(UnitGridSlotReference source, UnitGridSlotReference target)
+    {
+        WorldUnitId? movedUnitId = FindUnit(source)?.Id;
+        IWorldCommand<Empty>? moveCommand = BuildMoveCommand(source, target);
+
+        if (moveCommand is not null && await TryDispatchWorldActionAsync(moveCommand))
+        {
+            unitSelection.ClearSelection();
+            RefreshView();
+
+            UnitGridSlotReference focusTarget = FindUnitSlot(target.Grid, movedUnitId) ?? target;
+            FocusSlotRequested?.Invoke(focusTarget);
+        }
+    }
+
+    private static UnitGridSlotReference? FindUnitSlot(UnitGridViewModel grid, WorldUnitId? unitId)
+    {
+        if (unitId is null)
+        {
+            return null;
+        }
+
+        foreach (UnitGridSlotViewModel slot in grid.Slots)
+        {
+            if (slot.IsVisible && slot.UnitId == unitId)
+            {
+                return slot.Reference;
+            }
+        }
+
+        return null;
+    }
+
+    private UnitGridSlotReference? FindFirstActionTargetSlot(UnitActionType type)
+    {
+        foreach (UnitGridViewModel grid in (UnitGridViewModel[])[StackGrid, GarrisonGrid])
+        {
+            CityUnitGridType gridType = GetGridType(grid);
+
+            foreach (UnitGridSlotViewModel slot in grid.Slots)
+            {
+                if (slot.IsVisible && slot.UnitId is { } unitId && IsActionTarget(type, gridType, unitId))
+                {
+                    return slot.Reference;
+                }
+            }
+        }
+
+        return null;
     }
 
     private async Task ApplyTargetedActionAsync(UnitActionType type, UnitGridSlotReference target)
@@ -734,6 +954,7 @@ internal sealed partial class CityTabViewModel
             UnitGridSlotReference source => BuildMoveHighlight(source, grid),
             InventorySlotReference source => BuildUseItemHighlight(source, grid, units),
             null when TargetedAction is not null => BuildTargetHighlight(TargetedAction.Value, grid, units),
+            null when unitSelection.Selected is { } selected => BuildMoveHighlight(selected, grid),
             _ => new HashSet<GridPosition>()
         };
     }
@@ -1042,6 +1263,49 @@ internal sealed partial class CityTabViewModel
 
         UpdateSpellDropZone(dragged);
         UpdateDismissDropZone(dragged);
+        UpdateActiveUnitActions();
+    }
+
+    private bool CanExecuteActionOnSlot(UnitActionType type, UnitGridSlotReference slot)
+    {
+        if (GetActionError(type, cityInfo) is not null)
+        {
+            return false;
+        }
+
+        WorldUnit? unit = FindUnit(slot);
+        return unit is not null && IsActionTarget(type, GetGridType(slot.Grid), unit.Id);
+    }
+
+    private bool CanExecuteActionAnywhere(UnitActionType type)
+    {
+        return GetActionError(type, cityInfo) is null && HasActionTarget(type);
+    }
+
+    private void UpdateActiveUnitActions()
+    {
+        if (activeUnitSlot is { } slot && FindUnit(slot) is not null)
+        {
+            HasActiveUnit = true;
+            CanHealActiveUnit = CanExecuteActionOnSlot(UnitActionType.Heal, slot);
+            CanResurrectActiveUnit = CanExecuteActionOnSlot(UnitActionType.Resurrect, slot);
+            CanDismissActiveUnit = CanExecuteActionOnSlot(UnitActionType.Dismiss, slot);
+            CanLockTypeActiveUnit = CanExecuteActionOnSlot(UnitActionType.LockType, slot);
+        }
+        else
+        {
+            HasActiveUnit = false;
+            CanHealActiveUnit = false;
+            CanResurrectActiveUnit = false;
+            CanDismissActiveUnit = false;
+            CanLockTypeActiveUnit = false;
+        }
+
+        bool useActiveUnit = HasActiveUnit && isLeftTriggerHeld;
+        IsHealActionAvailable = useActiveUnit ? CanHealActiveUnit : CanExecuteActionAnywhere(UnitActionType.Heal);
+        IsResurrectActionAvailable = useActiveUnit ? CanResurrectActiveUnit : CanExecuteActionAnywhere(UnitActionType.Resurrect);
+        IsDismissActionAvailable = useActiveUnit ? CanDismissActiveUnit : CanExecuteActionAnywhere(UnitActionType.Dismiss);
+        IsLockTypeActionAvailable = useActiveUnit ? CanLockTypeActiveUnit : CanExecuteActionAnywhere(UnitActionType.LockType);
     }
 
     private async Task UseSpellItemAsync(InventorySlotReference sourceSlot)

@@ -64,6 +64,8 @@
 
   <UserControl.Styles>
     <Style Selector="Button.tab">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsTabStop" Value="False" />
       <Setter Property="Margin" Value="0,16,0,0" />
       <Setter Property="Padding" Value="18,0" />
       <Setter Property="VerticalAlignment" Value="Top" />
@@ -126,6 +128,8 @@
     </Style>
 
     <Style Selector="Button.hotkey">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsTabStop" Value="False" />
       <Setter Property="Width" Value="32" />
       <Setter Property="Height" Value="28" />
       <Setter Property="Padding" Value="0" />
@@ -157,6 +161,19 @@
       <Setter Property="Margin" Value="0,2,0,0" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
+    <Style Selector="Button.hotkey.gamepad /template/ Border#Keycap">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="BoxShadow" Value="none" />
+    </Style>
+    <Style Selector="Button.hotkey.gamepad:pointerover /template/ Border#Keycap">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.hotkey.gamepad:pressed /template/ Border#Keycap">
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*" Background="{StaticResource WindowTranslucentBackgroundBrush}">
@@ -166,7 +183,7 @@
 
     <ContentControl Grid.Row="1" Content="{Binding SelectedTab}" />
 
-    <Grid Grid.Row="0" Classes="cached" ZIndex="1">
+    <Grid Grid.Row="0" Classes="cached" ZIndex="1" XYFocus.NavigationModes="Disabled">
       <Border Height="67" Background="{StaticResource TabBarBackgroundGradientBrush}" />
 
       <local:OrnamentRule Type="Scroll"
@@ -184,9 +201,21 @@
 
       <Grid ColumnDefinitions="*,Auto,*" Height="67" VerticalAlignment="Top">
         <StackPanel Grid.Column="1" Orientation="Horizontal">
-          <Button Classes="hotkey" IsVisible="{Binding $self.IsEffectivelyEnabled}" Content="{local:Text 'Q'}" Margin="0,20,24,0" Command="{Binding SelectPreviousTabCommand}" />
+          <Button x:Name="PreviousTabButton"
+                  Classes="hotkey"
+                  IsVisible="{Binding $self.IsEffectivelyEnabled}"
+                  Margin="0,20,24,0"
+                  Command="{Binding SelectPreviousTabCommand}">
+            <Panel>
+              <TextBlock x:Name="PreviousTabKeyLabel" Text="{local:Text 'Q'}" VerticalAlignment="Center" />
+              <local:GamepadHint x:Name="PreviousTabGamepadHint"
+                                 Button="LeftShoulder"
+                                 IconSize="28"
+                                 LeadingSpacing="0"
+                                 HorizontalAlignment="Center" />
+            </Panel>
+          </Button>
           <ItemsControl x:Name="TabStrip"
-                        Classes="focus-group"
                         ClipToBounds="False"
                         ItemsSource="{Binding Tabs}"
                         ItemTemplate="{StaticResource ManagementTabTemplate}">
@@ -196,7 +225,20 @@
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
           </ItemsControl>
-          <Button Classes="hotkey" IsVisible="{Binding $self.IsEffectivelyEnabled}" Content="{local:Text 'E'}" Margin="24,20,0,0" Command="{Binding SelectNextTabCommand}" />
+          <Button x:Name="NextTabButton"
+                  Classes="hotkey"
+                  IsVisible="{Binding $self.IsEffectivelyEnabled}"
+                  Margin="24,20,0,0"
+                  Command="{Binding SelectNextTabCommand}">
+            <Panel>
+              <TextBlock x:Name="NextTabKeyLabel" Text="{local:Text 'E'}" VerticalAlignment="Center" />
+              <local:GamepadHint x:Name="NextTabGamepadHint"
+                                 Button="RightShoulder"
+                                 IconSize="28"
+                                 LeadingSpacing="0"
+                                 HorizontalAlignment="Center" />
+            </Panel>
+          </Button>
         </StackPanel>
 
         <Grid Grid.Column="2" ColumnDefinitions="*,Auto" Margin="16,0,24,0">

@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Gallean.Configuration;
 
@@ -32,6 +33,7 @@ internal sealed partial class GameView : Window
         PositionChanged += OnPositionChanged;
         Resized += OnResized;
         Deactivated += OnDeactivated;
+        ScreenHost.ContainerPrepared += OnScreenContainerPrepared;
 
         AddHandler(KeyDownEvent, OnHintsKeyDown, RoutingStrategies.Tunnel, true);
         AddHandler(KeyUpEvent, OnHintsKeyUp, RoutingStrategies.Tunnel, true);
@@ -98,6 +100,7 @@ internal sealed partial class GameView : Window
         PositionChanged -= OnPositionChanged;
         Resized -= OnResized;
         Deactivated -= OnDeactivated;
+        ScreenHost.ContainerPrepared -= OnScreenContainerPrepared;
 
         base.OnClosed(e);
     }
@@ -126,7 +129,17 @@ internal sealed partial class GameView : Window
     {
         base.OnKeyDown(e);
 
-        if (!e.Handled && TopScreen is not null)
+        if (e.Handled)
+        {
+            return;
+        }
+
+        // Synthetic input (e.g. the gamepad key emulation) is raised directly on the focused
+        // element, bypassing KeyboardDevice.ProcessRawEvent, which normally walks the
+        // VisualParent chain and invokes each ancestor's KeyBindings before raising the event.
+        // Emulate that walk here so window-level bindings (Escape -> cancel, and so on) also
+        // apply to synthetic events, mirroring the real keyboard pipeline.
+        if (TopScreen is not null)
         {
             Control? container = ScreenHost.ContainerFromItem(TopScreen);
 
@@ -149,6 +162,19 @@ internal sealed partial class GameView : Window
                 }
             }
         }
+
+        if (e.KeyDeviceType == KeyDeviceType.Gamepad)
+        {
+            foreach (KeyBinding binding in KeyBindings)
+            {
+                binding.TryHandle(e);
+
+                if (e.Handled)
+                {
+                    return;
+                }
+            }
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)
@@ -167,6 +193,7 @@ internal sealed partial class GameView : Window
         else if (e.Property == TopScreenProperty)
         {
             FocusTopScreen();
+            Dispatcher.UIThread.Post(FocusTopScreenIfUnfocused, DispatcherPriority.Loaded);
         }
         else if (e.Property == LanguageProperty)
         {
@@ -359,6 +386,22 @@ internal sealed partial class GameView : Window
         {
             ViewModel?.ShowHints = true;
         }
+        else if (e.KeyModifiers == KeyModifiers.Meta && (e.Key == Key.W || e.PhysicalKey == PhysicalKey.W))
+        {
+            if (ViewModel is { } game)
+            {
+                game.OpenExitPromptCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
+        else if (!e.Handled && e.KeyDeviceType == KeyDeviceType.Gamepad && e.Key == GamepadVirtualKeys.Start)
+        {
+            if (ViewModel is { } game)
+            {
+                game.ToggleGameMenuCommand.Execute(null);
+                e.Handled = true;
+            }
+        }
     }
 
     private void OnHintsKeyUp(object? sender, KeyEventArgs e)
@@ -466,17 +509,135 @@ internal sealed partial class GameView : Window
         }
     }
 
+    private void OnScreenContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(FocusTopScreenIfUnfocused, DispatcherPriority.Loaded);
+    }
+
+    private void FocusTopScreenIfUnfocused()
+    {
+        Visual? root = GetTopScreenRoot();
+
+        if (root is null)
+        {
+            return;
+        }
+
+        if (FocusManager?.GetFocusedElement() is Visual focused &&
+            !ReferenceEquals(focused, root) &&
+            root.IsVisualAncestorOf(focused))
+        {
+            return;
+        }
+
+        FocusFirstFocusable(root);
+    }
+
     private void FocusTopScreen()
     {
-        if (TopScreen is not null)
-        {
-            Control? container = ScreenHost.ContainerFromItem(TopScreen);
+        FocusFirstFocusable(GetTopScreenRoot());
+    }
 
-            if (container is ContentPresenter presenter)
+    /// <summary>
+    /// Returns the visual root of the current top screen, or null when the screen is not realized yet.
+    /// </summary>
+    internal Visual? GetTopScreenRoot()
+    {
+        if (TopScreen is null)
+        {
+            return null;
+        }
+
+        Control? container = ScreenHost.ContainerFromItem(TopScreen);
+
+        if (container is ContentPresenter presenter)
+        {
+            presenter.ApplyTemplate();
+
+            return presenter.Child;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Falls back to the root itself when the screen has no focusable descendants.
+    /// </summary>
+    internal static bool FocusFirstFocusable(Visual? root)
+    {
+        if (root is null)
+        {
+            return false;
+        }
+
+        IInputElement? firstCandidate = null;
+
+        foreach (Visual child in root.GetVisualDescendants())
+        {
+            if (child is Control control &&
+                control.IsEffectivelyVisible &&
+                control.IsEffectivelyEnabled &&
+                GamepadFocus.GetIsInitial(control))
             {
-                presenter.ApplyTemplate();
-                presenter.Child?.Focus();
+                if (TryFocusTarget(control))
+                {
+                    return true;
+                }
             }
+
+            if (firstCandidate is null &&
+                child is IInputElement input &&
+                input.IsEffectivelyVisible &&
+                input.Focusable &&
+                input.IsEffectivelyEnabled &&
+                (child is not InputElement element || KeyboardNavigation.GetIsTabStop(element)))
+            {
+                firstCandidate = input;
+            }
+        }
+
+        if (firstCandidate is not null)
+        {
+            firstCandidate.Focus();
+            return true;
+        }
+
+        (root as IInputElement)?.Focus();
+        return false;
+
+        static bool TryFocusTarget(Control target)
+        {
+            if (target.Focusable)
+            {
+                target.Focus();
+                return true;
+            }
+
+            if (target is SelectingItemsControl selecting &&
+                selecting.SelectedIndex >= 0 &&
+                selecting.ContainerFromIndex(selecting.SelectedIndex) is IInputElement selectedContainer &&
+                selectedContainer.IsEffectivelyVisible &&
+                selectedContainer.Focusable &&
+                selectedContainer.IsEffectivelyEnabled)
+            {
+                selectedContainer.Focus();
+                return true;
+            }
+
+            foreach (Visual descendant in target.GetVisualDescendants())
+            {
+                if (descendant is IInputElement input &&
+                    input.IsEffectivelyVisible &&
+                    input.Focusable &&
+                    input.IsEffectivelyEnabled &&
+                    (descendant is not InputElement element || KeyboardNavigation.GetIsTabStop(element)))
+                {
+                    input.Focus();
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

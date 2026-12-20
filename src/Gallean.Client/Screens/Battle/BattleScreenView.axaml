@@ -49,69 +49,109 @@
     <DataTemplate x:Key="ActionButtonsTemplate" x:DataType="local:BattleScreenViewModel">
       <local:ModalFrameDecorator Classes="action-bar">
         <StackPanel>
-          <local:HotkeyHint Text="{local:Text 'D'}">
-            <Button Classes="bar-action" Classes.highlighted="{Binding !HasTargets}" Command="{Binding DefendCommand}">
-              <ToolTip.Tip>
-                <ToolTip Classes="action-caption">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Defend'}" />
-                    <Border Classes="keycap">
-                      <TextBlock Text="{local:Text 'D'}" />
-                    </Border>
-                  </StackPanel>
-                </ToolTip>
-              </ToolTip.Tip>
-              <local:IconVisual Moniker="Defend" />
-            </Button>
-          </local:HotkeyHint>
+          <Panel>
+            <local:HotkeyHint Text="{local:Text 'D'}">
+              <Button x:Name="DefendButton" Classes="bar-action" Classes.highlighted="{Binding !HasTargets}" Command="{Binding DefendCommand}">
+                <ToolTip.Tip>
+                  <ToolTip Classes="action-caption">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Defend'}" />
+                      <Border Classes="keycap">
+                        <TextBlock Text="{local:Text 'D'}" />
+                      </Border>
+                    </StackPanel>
+                  </ToolTip>
+                </ToolTip.Tip>
+                <local:IconVisual Moniker="Defend" />
+              </Button>
+            </local:HotkeyHint>
+            <local:GamepadHint Chord="RightTrigger"
+                               Button="X"
+                               IconSize="14"
+                               LeadingSpacing="0"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,0,-7"
+                               IsEnabled="{Binding #DefendButton.IsEffectivelyEnabled}" />
+          </Panel>
           <Border Classes="action-divider" />
-          <local:HotkeyHint Text="{local:Text 'W'}">
-            <Button Classes="bar-action" Classes.highlighted="{Binding !HasTargets}" Command="{Binding WaitCommand}">
-              <ToolTip.Tip>
-                <ToolTip Classes="action-caption">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Wait'}" />
-                    <Border Classes="keycap">
-                      <TextBlock Text="{local:Text 'W'}" />
-                    </Border>
-                  </StackPanel>
-                </ToolTip>
-              </ToolTip.Tip>
-              <local:IconVisual Moniker="Wait" />
-            </Button>
-          </local:HotkeyHint>
+          <Panel>
+            <local:HotkeyHint Text="{local:Text 'W'}">
+              <Button x:Name="WaitButton" Classes="bar-action" Classes.highlighted="{Binding !HasTargets}" Command="{Binding WaitCommand}">
+                <ToolTip.Tip>
+                  <ToolTip Classes="action-caption">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Wait'}" />
+                      <Border Classes="keycap">
+                        <TextBlock Text="{local:Text 'W'}" />
+                      </Border>
+                    </StackPanel>
+                  </ToolTip>
+                </ToolTip.Tip>
+                <local:IconVisual Moniker="Wait" />
+              </Button>
+            </local:HotkeyHint>
+            <local:GamepadHint Chord="RightTrigger"
+                               Button="Y"
+                               IconSize="14"
+                               LeadingSpacing="0"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,0,-7"
+                               IsEnabled="{Binding #WaitButton.IsEffectivelyEnabled}" />
+          </Panel>
           <Border Classes="action-divider" />
-          <local:HotkeyHint Text="{local:Text 'S'}">
-            <Button Classes="bar-action" Command="{Binding SkipCommand}">
-              <ToolTip.Tip>
-                <ToolTip Classes="action-caption">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Skip'}" />
-                    <Border Classes="keycap">
-                      <TextBlock Text="{local:Text 'S'}" />
-                    </Border>
-                  </StackPanel>
-                </ToolTip>
-              </ToolTip.Tip>
-              <local:IconVisual Moniker="Skip" />
-            </Button>
-          </local:HotkeyHint>
+          <Panel>
+            <local:HotkeyHint Text="{local:Text 'S'}">
+              <Button x:Name="SkipButton" Classes="bar-action" Command="{Binding SkipCommand}">
+                <ToolTip.Tip>
+                  <ToolTip Classes="action-caption">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Skip'}" />
+                      <Border Classes="keycap">
+                        <TextBlock Text="{local:Text 'S'}" />
+                      </Border>
+                    </StackPanel>
+                  </ToolTip>
+                </ToolTip.Tip>
+                <local:IconVisual Moniker="Skip" />
+              </Button>
+            </local:HotkeyHint>
+            <local:GamepadHint Chord="RightTrigger"
+                               Button="B"
+                               IconSize="14"
+                               LeadingSpacing="0"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,0,-7"
+                               IsEnabled="{Binding #SkipButton.IsEffectivelyEnabled}" />
+          </Panel>
           <Border Classes="action-divider" />
-          <local:HotkeyHint Text="{local:Text 'R'}">
-            <Button Classes="bar-action" Command="{Binding RetreatCommand}">
-              <ToolTip.Tip>
-                <ToolTip Classes="action-caption">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Retreat'}" />
-                    <Border Classes="keycap">
-                      <TextBlock Text="{local:Text 'R'}" />
-                    </Border>
-                  </StackPanel>
-                </ToolTip>
-              </ToolTip.Tip>
-              <local:IconVisual Moniker="Retreat" />
-            </Button>
-          </local:HotkeyHint>
+          <Panel>
+            <local:HotkeyHint Text="{local:Text 'R'}">
+              <Button x:Name="RetreatButton" Classes="bar-action" Command="{Binding RetreatCommand}">
+                <ToolTip.Tip>
+                  <ToolTip Classes="action-caption">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <local:OutlinedTextBlock Classes="action-caption" Text="{local:Text 'Retreat'}" />
+                      <Border Classes="keycap">
+                        <TextBlock Text="{local:Text 'R'}" />
+                      </Border>
+                    </StackPanel>
+                  </ToolTip>
+                </ToolTip.Tip>
+                <local:IconVisual Moniker="Retreat" />
+              </Button>
+            </local:HotkeyHint>
+            <local:GamepadHint Chord="RightTrigger"
+                               Button="A"
+                               IconSize="14"
+                               LeadingSpacing="0"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,0,-7"
+                               IsEnabled="{Binding #RetreatButton.IsEffectivelyEnabled}" />
+          </Panel>
         </StackPanel>
       </local:ModalFrameDecorator>
     </DataTemplate>
@@ -382,9 +422,12 @@
                       local:PlateChrome.TextureSeed="1"
                       Command="{Binding ToggleAutoBattleCommand}"
                       ToolTip.Tip="{local:Text 'Let the computer take your turns'}">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <local:IconVisual Moniker="Computer" Foreground="{Binding $parent[Button].Foreground}" />
-                  <local:HotkeyLabel Text="{local:Text 'Auto-play'}" Hotkey="A" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <local:IconVisual Moniker="Computer" Foreground="{Binding $parent[Button].Foreground}" />
+                    <local:HotkeyLabel Text="{local:Text 'Auto-play'}" Hotkey="A" />
+                  </StackPanel>
+                  <local:GamepadHint Chord="LeftTrigger" Button="X" IconSize="18" />
                 </StackPanel>
               </Button>
             </local:HotkeyHint>
@@ -394,28 +437,53 @@
                       Command="{Binding AutoResolveCommand}"
                       ToolTip.Tip="{Binding AutoResolveTip}"
                       ToolTip.ShowOnDisabled="True">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <local:IconVisual Moniker="ChevronsRight" Foreground="{Binding $parent[Button].Foreground}" />
-                  <local:HotkeyLabel Text="{local:Text 'Instant resolve'}" Hotkey="I" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <local:IconVisual Moniker="ChevronsRight" Foreground="{Binding $parent[Button].Foreground}" />
+                    <local:HotkeyLabel Text="{local:Text 'Instant resolve'}" Hotkey="I" />
+                  </StackPanel>
+                  <local:GamepadHint Chord="LeftTrigger" Button="Y" IconSize="18" />
                 </StackPanel>
               </Button>
             </local:HotkeyHint>
-            <Button Classes="icon-button"
-                    local:PlateChrome.TextureSeed="3"
-                    Width="36"
-                    Height="36"
-                    Command="{Binding OpenLogCommand}"
-                    ToolTip.Tip="{local:Text 'Show the battle log'}">
-              <local:IconVisual Moniker="Quest" />
-            </Button>
-            <Button Classes="icon-button"
-                    local:PlateChrome.TextureSeed="4"
-                    Width="36"
-                    Height="36"
-                    Command="{Binding SwitchSidesCommand}"
-                    ToolTip.Tip="{local:Text 'Switch sides'}">
-              <local:IconVisual Moniker="Exchange" />
-            </Button>
+            <Panel ClipToBounds="False">
+              <Button x:Name="BattleLogButton"
+                      Classes="icon-button"
+                      local:PlateChrome.TextureSeed="3"
+                      Width="36"
+                      Height="36"
+                      Command="{Binding OpenLogCommand}"
+                      ToolTip.Tip="{local:Text 'Show the battle log'}">
+                <local:IconVisual Moniker="Quest" />
+              </Button>
+              <local:GamepadHint Chord="LeftTrigger"
+                                 Button="B"
+                                 IconSize="14"
+                                 LeadingSpacing="0"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Bottom"
+                                 Margin="0,0,0,-7"
+                                 IsEnabled="{Binding #BattleLogButton.IsEffectivelyEnabled}" />
+            </Panel>
+            <Panel ClipToBounds="False">
+              <Button x:Name="SwitchSidesButton"
+                      Classes="icon-button"
+                      local:PlateChrome.TextureSeed="4"
+                      Width="36"
+                      Height="36"
+                      Command="{Binding SwitchSidesCommand}"
+                      ToolTip.Tip="{local:Text 'Switch sides'}">
+                <local:IconVisual Moniker="Exchange" />
+              </Button>
+              <local:GamepadHint Chord="LeftTrigger"
+                                 Button="A"
+                                 IconSize="14"
+                                 LeadingSpacing="0"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Bottom"
+                                 Margin="0,0,0,-7"
+                                 IsEnabled="{Binding #SwitchSidesButton.IsEffectivelyEnabled}" />
+            </Panel>
           </StackPanel>
         </StackPanel>
       </Border>
@@ -467,6 +535,66 @@
           </StackPanel>
         </Border>
       </StackPanel>
+
+      <Border x:Name="LeftChordPanel" Classes="hud-plate" IsVisible="False" IsHitTestVisible="False"
+              HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto">
+          <Button Classes="pill" Focusable="False" Command="{Binding SwitchSidesCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="A" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Switch sides'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding OpenLogCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="B" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Show the battle log'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding ToggleAutoBattleCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="X" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Auto-play'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding AutoResolveCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="Y" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Instant resolve'}" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+
+      <Border x:Name="RightChordPanel" Classes="hud-plate" IsVisible="False" IsHitTestVisible="False"
+              HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto">
+          <Button Classes="pill" Focusable="False" Command="{Binding RetreatCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="A" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Retreat'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding SkipCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="B" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Skip'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding DefendCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="X" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Defend'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding WaitCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="Y" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Wait'}" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
 
       <Panel Classes="cached"
              HorizontalAlignment="Center"
