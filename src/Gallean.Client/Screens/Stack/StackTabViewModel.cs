@@ -5,7 +5,7 @@ using Gallean.Engine;
 
 namespace Gallean.Client;
 
-internal sealed partial class StackTabViewModel
+internal abstract partial class StackTabViewModel
     : ManagementTabViewModel, IUnitGridSelectionProvider, IInventoryTransferProvider, IInventoryProvider, IDragDropProvider, IDragDropHost
 {
     public enum UnitActionType
@@ -14,21 +14,23 @@ internal sealed partial class StackTabViewModel
         LockType
     }
 
-    private readonly WorldStackId stackId;
+    private readonly WorldStackId? stackId;
     private readonly UnitGridSelectionViewModel unitSelection;
     private WorldStack? currentStack;
     private WorldGetStackInfoCommand.Result stackInfo = new([], OccupiedLeadership: 0, TotalLeadership: 0);
     private ImmutableArray<WorldItemId> bagItemIds = [];
 
-    public StackTabViewModel(
+    protected StackTabViewModel(
         GameModel gameModel,
         GameViewModel gameViewModel,
         ManagementScreenViewModel screen,
-        WorldStackId stackId)
+        WorldStackId? stackId = null,
+        LeaderBlankslateViewModel? leaderBlankslate = null)
         : base(gameModel, gameViewModel)
     {
         Screen = screen;
         this.stackId = stackId;
+        LeaderBlankslate = leaderBlankslate;
 
         unitSelection = new UnitGridSelectionViewModel(gameModel, this);
         UnitGrid = new UnitGridViewModel(gameModel, unitSelection, isFacingLeft: false);
@@ -38,8 +40,6 @@ internal sealed partial class StackTabViewModel
         DropZones = [SpellDropZone, DismissDropZone];
 
         RegisterSnapshotGatedCommands(OpenSpellItemsCommand, DropBagCommand);
-
-        RefreshView();
     }
 
     public ManagementScreenViewModel Screen { get; }
@@ -57,7 +57,25 @@ internal sealed partial class StackTabViewModel
     public DropZoneViewModel SpellDropZone { get; } = new();
     public DropZoneViewModel DismissDropZone { get; } = new();
     public IReadOnlyList<DropZoneViewModel> DropZones { get; }
+    public LeaderBlankslateViewModel? LeaderBlankslate { get; protected set; }
+
+    internal event Action<LeaderPurchaseViewModel>? LeaderHireRequested;
     public event Action<UnitGridSlotReference>? FocusSlotRequested;
+
+    protected void RaiseLeaderHireRequested(LeaderPurchaseViewModel purchase)
+    {
+        if (LeaderHireRequested is { } requested)
+        {
+            requested(purchase);
+        }
+        else
+        {
+            Game.OpenScreen(purchase);
+        }
+    }
+
+    [ObservableProperty]
+    public partial bool HasStack { get; private set; }
 
     [ObservableProperty]
     public partial bool IsBagVisible { get; private set; }
@@ -618,9 +636,9 @@ internal sealed partial class StackTabViewModel
         RefreshView();
     }
 
-    private void RefreshView()
+    protected virtual void RefreshView()
     {
-        if (!WorldState.Stacks.TryGetValue(stackId, out WorldStack? stack) || stack.OwnerId != ViewPlayerId)
+        if (stackId is null || !WorldState.Stacks.TryGetValue(stackId.Value, out WorldStack? stack) || stack.OwnerId != ViewPlayerId)
         {
             Screen.Close();
 
@@ -630,7 +648,7 @@ internal sealed partial class StackTabViewModel
         ShowStack(stack);
     }
 
-    private void ShowStack(WorldStack stack)
+    protected void ShowStack(WorldStack stack)
     {
         currentStack = stack;
         stackInfo = ResolveStackInfo(stack);
@@ -917,6 +935,33 @@ internal sealed partial class StackTabViewModel
         WorldCommandResult commandResult = GameModel.World.DryRunCommand(command);
 
         return commandResult.Error is not (WorldCommandError.MissingLeaderAbility or WorldCommandError.LeaderDead);
+    }
+
+    protected void ShowNoStack()
+    {
+        currentStack = null;
+        stackInfo = new WorldGetStackInfoCommand.Result([], OccupiedLeadership: 0, TotalLeadership: 0);
+        HasStack = false;
+        TargetedAction = null;
+        TargetedItemId = null;
+        TargetingPromptText = null;
+
+        unitSelection.ClearSelection();
+        UnitGrid.Update(UnitGrid<WorldUnit>.Empty, showsPurchaseHints: false);
+        bagItemIds = [];
+        IsBagVisible = false;
+        InventoryTransfer.Inventory.Update(new WorldInventory([]), WorldResourceSet.Empty, isHighlighted: false, null);
+        InventoryTransfer.OtherInventory.Update(new WorldInventory([]), WorldResourceSet.Empty, isHighlighted: false, null);
+        GroundDropZone.Hide();
+        SpellDropZone.Hide();
+        DismissDropZone.Hide();
+
+        OpenSpellItemsCommand.NotifyCanExecuteChanged();
+        DropBagCommand.NotifyCanExecuteChanged();
+
+        Leader = null;
+        StackGridTitle = string.Empty;
+        StackLeadership = string.Empty;
     }
 
     [RelayCommand]

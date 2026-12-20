@@ -1,22 +1,41 @@
 namespace Gallean.Client;
 
-internal sealed class HotseatTurnScreenViewModel(
-    GameModel gameModel,
-    WorldPlayerId playerId,
-    string lordName,
-    string raceName,
-    AssetSpriteKey.LordFace portraitKey) : AbstractScreenViewModel
+internal sealed class HotseatTurnScreenViewModel : AbstractGameScreenViewModel
 {
-    public TextSpans Title { get; } = TextSpans.FromText(lordName);
-    public string RaceTitle { get; } = Tr("Lord of the {0}", raceName);
-    public AssetSpriteKey.LordFace PortraitKey { get; } = portraitKey;
+    public HotseatTurnScreenViewModel(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        WorldPlayerId playerId,
+        string lordName,
+        string raceName,
+        AssetSpriteKey.LordFace portraitKey)
+        : base(gameModel, gameViewModel)
+    {
+        PlayerId = playerId;
+        LordName = lordName;
+        RaceName = raceName;
+        Title = TextSpans.FromText(lordName);
+        RaceTitle = Tr("Lord of the {0}", raceName);
+        PortraitKey = portraitKey;
+    }
 
-    public override AssetSoundKey OpenSound => new AssetSoundKey.InterfaceOpen { ModId = gameModel.ModId };
+    public WorldPlayerId PlayerId { get; }
+    public string LordName { get; }
+    public string RaceName { get; }
+    public TextSpans Title { get; }
+    public string RaceTitle { get; }
+    public AssetSpriteKey.LordFace PortraitKey { get; }
+
+    public override AssetSoundKey OpenSound => new AssetSoundKey.InterfaceOpen { ModId = GameModel.ModId };
     public override bool CanContinue => true;
+
+    protected override void OnSnapshotChanged(GameSnapshot current)
+    {
+    }
 
     protected override bool TryClose()
     {
-        gameModel.SetViewPlayer(playerId);
+        GameModel.SetViewPlayer(PlayerId);
         CloseSelf();
 
         return true;

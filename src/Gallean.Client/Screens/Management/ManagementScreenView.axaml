@@ -5,6 +5,11 @@
              x:Name="Screen"
              x:DataType="local:ManagementScreenViewModel">
 
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Q" Command="{Binding SelectPreviousTabCommand}" />
+    <KeyBinding Gesture="E" Command="{Binding SelectNextTabCommand}" />
+  </UserControl.KeyBindings>
+
   <UserControl.Resources>
     <DataTemplate x:Key="ManagementTabTemplate" x:DataType="local:ManagementTabViewModel">
       <Grid>
@@ -47,7 +52,12 @@
                 Data="M 0,1.5 L 1,0 L 2,1.5 L 1,3 Z"
                 Fill="{StaticResource TabBarUnderlineBrush}" />
         </Grid>
-        <TextBlock Classes="tab" Text="{Binding TabHeader}" />
+        <Button Classes="tab"
+                Classes.selected="{Binding IsSelected}"
+                Command="{Binding #Screen.((local:ManagementScreenViewModel)DataContext).SelectTabCommand}"
+                CommandParameter="{Binding}">
+          <TextBlock Text="{Binding TabHeader}" />
+        </Button>
       </Grid>
     </DataTemplate>
   </UserControl.Resources>
@@ -104,14 +114,35 @@
       <Setter Property="Margin" Value="-68,63,0,-20" />
     </Style>
 
-    <Style Selector="TextBlock.tab">
-      <Setter Property="Margin" Value="18,16,18,0" />
+    <Style Selector="Button.tab">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="Margin" Value="0,16,0,0" />
+      <Setter Property="Padding" Value="18,0" />
       <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{StaticResource TabBarTextBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
       <Setter Property="FontFamily" Value="{StaticResource FontFamilySerif}" />
       <Setter Property="FontSize" Value="26" />
     </Style>
-
+    <Style Selector="Button.tab /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Foreground" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TabBarTextBrush}" />
+    </Style>
+    <Style Selector="Button.tab:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TabBarTextBrush}" />
+    </Style>
     <Style Selector="ContentControl.player-resources">
       <Setter Property="Foreground" Value="{StaticResource WorldEndTurnTextBrush}" />
       <Setter Property="FontFamily" Value="{StaticResource FontFamilySerif}" />

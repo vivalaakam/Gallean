@@ -15,14 +15,14 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
         WorldFortificationId? fortificationId,
         ScreenMusic music,
         AssetSoundKey? openSound,
-        Func<ManagementScreenViewModel, ManagementTabViewModel> createTab)
+        Func<ManagementScreenViewModel, IReadOnlyList<ManagementTabViewModel>> createTabs)
         : base(gameModel, gameViewModel)
     {
         Type = type;
         FortificationId = fortificationId;
         Music = music;
         OpenSound = openSound;
-        Tabs = [createTab(this)];
+        Tabs = createTabs(this);
         SelectedTab = Tabs[0];
         SelectedTab.IsSelected = true;
         PlayerResources = new ResourceSetViewModel(WorldState.Players[ViewPlayerId].Resources, SelectedTab.ResourceProjection);
@@ -41,13 +41,18 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
     public override AssetSoundKey? CloseSound => SelectedTab.CloseSound;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HideCursorInGamepadMode))]
+    [NotifyPropertyChangedFor(nameof(Tab), nameof(HideCursorInGamepadMode))]
     public partial ManagementTabViewModel SelectedTab { get; private set; }
 
     [ObservableProperty]
     public partial ResourceSetViewModel PlayerResources { get; private set; }
 
     public static ManagementScreenViewModel CreateForFortification(GameModel gameModel, GameViewModel gameViewModel, WorldFortificationId fortificationId)
+    {
+        return CreateForFortification(gameModel, gameViewModel, fortificationId, null);
+    }
+
+    private static ManagementScreenViewModel CreateForFortification(GameModel gameModel, GameViewModel gameViewModel, WorldFortificationId fortificationId, ManagementScreenType? screenType)
     {
         WorldFortification? fortification = gameModel.Snapshot.WorldState.Fortifications.GetValueOrDefault(fortificationId);
         ManagementScreenType type;
@@ -67,11 +72,11 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
         return new ManagementScreenViewModel(
             gameModel,
             gameViewModel,
-            type,
+            screenType ?? type,
             fortificationId,
             music,
             openSound,
-            screen => new CityTabViewModel(gameModel, gameViewModel, screen, fortificationId));
+            screen => [new CityTabViewModel(gameModel, gameViewModel, screen, fortificationId)]);
     }
 
     public static ManagementScreenViewModel CreateForStack(GameModel gameModel, GameViewModel gameViewModel, WorldStackId stackId)
@@ -98,7 +103,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
             fortificationId,
             ScreenMusic.Keep,
             null,
-            screen => new StackTabViewModel(gameModel, gameViewModel, screen, stackId));
+            screen => [new MapStackTabViewModel(gameModel, gameViewModel, screen, stackId)]);
     }
 
     public static ManagementScreenViewModel CreateForSite(
@@ -107,15 +112,18 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
         WorldSiteId siteId,
         WorldStackId stackId)
     {
-        WorldSite site = gameModel.Snapshot.WorldState.Sites[siteId];
-
-        return new ManagementScreenViewModel(gameModel, gameViewModel, ManagementScreenType.Site, null, ScreenMusic.Keep, null, screen => site switch
+        return new ManagementScreenViewModel(gameModel, gameViewModel, ManagementScreenType.Site, null, ScreenMusic.Keep, null, screen =>
         {
-            WorldMerchantSite => new MerchantTabViewModel(gameModel, gameViewModel, screen, siteId, stackId),
-            WorldMageSite => new MageTabViewModel(gameModel, gameViewModel, screen, siteId, stackId),
-            WorldMercenarySite => new MercenaryTabViewModel(gameModel, gameViewModel, screen, siteId, stackId),
-            WorldTrainerSite => new TrainerTabViewModel(gameModel, gameViewModel, screen, stackId),
-            WorldMarketSite => new MarketTabViewModel(gameModel, gameViewModel, screen, siteId, stackId)
+            WorldSite site = gameModel.Snapshot.WorldState.Sites[siteId];
+
+            return [site switch
+            {
+                WorldMerchantSite => new MerchantTabViewModel(gameModel, gameViewModel, screen, siteId, stackId),
+                WorldMageSite => new MageTabViewModel(gameModel, gameViewModel, screen, siteId, stackId),
+                WorldMercenarySite => new MercenaryTabViewModel(gameModel, gameViewModel, screen, siteId, stackId),
+                WorldTrainerSite => new TrainerTabViewModel(gameModel, gameViewModel, screen, stackId),
+                WorldMarketSite => new MarketTabViewModel(gameModel, gameViewModel, screen, siteId, stackId)
+            }];
         });
     }
 
@@ -132,7 +140,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
             null,
             ScreenMusic.Keep,
             null,
-            screen => new ExchangeTabViewModel(gameModel, gameViewModel, screen, stackId, otherStackId));
+            screen => [new ExchangeTabViewModel(gameModel, gameViewModel, screen, stackId, otherStackId)]);
     }
 
     public static ManagementScreenViewModel CreateForSpellbook(GameModel gameModel, GameViewModel gameViewModel, WorldFortificationId? fortificationId)
@@ -144,7 +152,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
             fortificationId,
             ScreenMusic.Keep,
             new AssetSoundKey.BookOpen { ModId = gameModel.ModId },
-            screen => new SpellbookTabViewModel(gameModel, gameViewModel, screen));
+            screen => [new SpellbookTabViewModel(gameModel, gameViewModel, screen)]);
     }
 
     public static ManagementScreenViewModel CreateForQuest(GameModel gameModel, GameViewModel gameViewModel, WorldFortificationId? fortificationId)
@@ -156,7 +164,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
             fortificationId,
             ScreenMusic.Keep,
             new AssetSoundKey.BookOpen { ModId = gameModel.ModId },
-            screen => new QuestTabViewModel(gameModel, gameViewModel, screen));
+            screen => [new QuestTabViewModel(gameModel, gameViewModel, screen)]);
     }
 
     public static ManagementScreenViewModel CreateForBuildings(
@@ -172,7 +180,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
             fortificationId,
             ResolveFortificationMusic(gameModel, capitalId),
             null,
-            screen => new BuildingTabViewModel(gameModel, gameViewModel, screen));
+            screen => [new BuildingTabViewModel(gameModel, gameViewModel, screen)]);
     }
 
     public static ManagementScreenViewModel CreateForDiplomacy(GameModel gameModel, GameViewModel gameViewModel, WorldFortificationId? fortificationId)
@@ -184,7 +192,45 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
             fortificationId,
             ScreenMusic.Keep,
             null,
-            screen => new DiplomacyTabViewModel(gameModel, gameViewModel, screen));
+            screen => [new DiplomacyTabViewModel(gameModel, gameViewModel, screen)]);
+    }
+
+    [RelayCommand]
+    private void SelectTab(ManagementTabViewModel tab)
+    {
+        if (ReferenceEquals(SelectedTab, tab))
+        {
+            return;
+        }
+
+        ManagementTabViewModel previous = SelectedTab;
+
+        ChangeSelectedTab(tab);
+
+        if (previous.CloseSound is not null)
+        {
+            Game.PlaySound(previous.CloseSound);
+        }
+
+        if (tab.OpenSound is not null)
+        {
+            Game.PlaySound(tab.OpenSound);
+        }
+    }
+
+    private void ChangeSelectedTab(ManagementTabViewModel tab)
+    {
+        SelectedTab.IsSelected = false;
+        SelectedTab = tab;
+        tab.IsSelected = true;
+        PlayerResources = new ResourceSetViewModel(WorldState.Players[ViewPlayerId].Resources, tab.ResourceProjection);
+
+        bool isExchanging = tab is ExchangeTabViewModel;
+
+        foreach (ExchangeTabViewModel exchange in Tabs.OfType<ExchangeTabViewModel>())
+        {
+            exchange.IsHighlighted = isExchanging && !exchange.IsSelected;
+        }
     }
 
     private static ScreenMusic ResolveFortificationMusic(GameModel gameModel, WorldFortificationId fortificationId)
@@ -251,7 +297,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
     {
         if (Tabs.Count > 1)
         {
-            // Multi-tab switching — not yet implemented
+            SelectTab(Tabs[(SelectedTabIndex() - 1 + Tabs.Count) % Tabs.Count]);
             return;
         }
 
@@ -268,7 +314,7 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
     {
         if (Tabs.Count > 1)
         {
-            // Multi-tab switching — not yet implemented
+            SelectTab(Tabs[(SelectedTabIndex() + 1) % Tabs.Count]);
             return;
         }
 
@@ -328,6 +374,19 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
 
         result.Sort();
         return result;
+    }
+
+    private int SelectedTabIndex()
+    {
+        for (int index = 0; index < Tabs.Count; index++)
+        {
+            if (ReferenceEquals(Tabs[index], SelectedTab))
+            {
+                return index;
+            }
+        }
+
+        return 0;
     }
 
     [RelayCommand]

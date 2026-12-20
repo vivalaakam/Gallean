@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Gallean.Common;
 using Gallean.Engine;
 
 namespace Gallean.Client;
@@ -26,6 +27,31 @@ internal sealed partial class LeaderUpgradeViewModel : AbstractGameScreenViewMod
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(LearnCommand))]
     public partial bool HasSelectedUpgrade { get; private set; }
+
+    public WorldStackId StackId => stackId;
+
+    internal async Task ExecuteExternalCommandAsync(IWorldCommand<Empty> command)
+    {
+        ICommandResult<WorldCommandError, WorldEvent, Empty> result = await GameModel.World.DispatchCommandAsync(command);
+
+        if (result.Failed)
+        {
+            throw new WorldCommandException(result.Error.Value);
+        }
+
+        if (command is WorldPostponeLeaderUpgradeCommand ||
+            !WorldState.Stacks.TryGetValue(stackId, out WorldStack? stack) ||
+            stack.PendingLeaderUpgrades <= 0 ||
+            stack.LeaderUpgradePostponed)
+        {
+            CloseExternal();
+        }
+    }
+
+    internal void CloseExternal()
+    {
+        CloseSelf();
+    }
 
     protected override bool TryClose()
     {

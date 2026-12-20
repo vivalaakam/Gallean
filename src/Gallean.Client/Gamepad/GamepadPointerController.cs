@@ -112,7 +112,7 @@ internal sealed class GamepadPointerController : IDisposable
         }
         else if (aReleasedNow)
         {
-            Point releasePosition = GetReleasePosition();
+            Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
             leftButtonPressed = false;
             DispatchRawPointer(RawPointerEventType.LeftButtonUp, releasePosition, CurrentModifiers(), timestamp);
         }
@@ -133,7 +133,7 @@ internal sealed class GamepadPointerController : IDisposable
         }
         else if (yReleasedNow)
         {
-            Point releasePosition = GetReleasePosition();
+            Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
             rightButtonPressed = false;
             DispatchRawPointer(RawPointerEventType.RightButtonUp, releasePosition, CurrentModifiers(), timestamp);
         }
@@ -158,7 +158,7 @@ internal sealed class GamepadPointerController : IDisposable
         mouseDevice.Dispose();
     }
 
-    private void OnRealPointerInput(object? _, PointerEventArgs e)
+    private void OnRealPointerInput(object? sender, PointerEventArgs e)
     {
         if (IsDispatching || disposed)
         {
@@ -177,14 +177,14 @@ internal sealed class GamepadPointerController : IDisposable
     {
         if (leftButtonPressed)
         {
-            Point releasePosition = GetReleasePosition();
+            Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
             leftButtonPressed = false;
             DispatchRawPointer(RawPointerEventType.LeftButtonUp, releasePosition, CurrentModifiers(), timestamp);
         }
 
         if (rightButtonPressed)
         {
-            Point releasePosition = GetReleasePosition();
+            Point releasePosition = ClampToClient(cursorPosition ?? GetInitialPosition());
             rightButtonPressed = false;
             DispatchRawPointer(RawPointerEventType.RightButtonUp, releasePosition, CurrentModifiers(), timestamp);
         }
@@ -200,8 +200,6 @@ internal sealed class GamepadPointerController : IDisposable
     {
         cursorPosition ??= ClampToClient(GetInitialPosition());
     }
-
-    private Point GetReleasePosition() => ClampToClient(cursorPosition ?? GetInitialPosition());
 
     private Point GetInitialPosition()
     {

@@ -110,6 +110,7 @@ internal sealed class App(ILog log, GCMemoryInfo memoryInfo) : Application
             random,
             TaskScheduler.Default));
 
+        cleanupList.Add(GameControlServer.Start(gameViewModel, log));
         GameView gameView = new()
         {
             WindowState = gameSettings.Windowed ? WindowState.Normal : WindowState.FullScreen,

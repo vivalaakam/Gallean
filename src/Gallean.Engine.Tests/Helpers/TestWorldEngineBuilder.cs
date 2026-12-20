@@ -31,6 +31,7 @@ internal sealed class TestWorldEngineBuilder
     private int maxLeaderLevel = 99;
     private IRandomProvider random = new TestSeedRandomProvider();
     private ScenarioId scenarioId = new("test-scenario");
+    private Guid playId;
     private WorldScenarioState scenarioState = WorldScenarioState.Empty;
     private int suggestedLevel;
     private WorldTurnInfo? turnInfo;
@@ -45,6 +46,13 @@ internal sealed class TestWorldEngineBuilder
             new ScenarioTextId($"{scenarioId}:DEBUNKW:0"),
             new ScenarioTextId($"{scenarioId}:DEBUNKL:0"),
             new ScenarioTextId($"{scenarioId}:CREATOR:0"));
+    }
+
+    public TestWorldEngineBuilder WithPlayId(Guid newPlayId)
+    {
+        playId = newPlayId;
+
+        return this;
     }
 
     public TestWorldEngineBuilder WithMap(WorldMap newMap)
@@ -391,7 +399,10 @@ internal sealed class TestWorldEngineBuilder
             sites.ToImmutableSortedDictionary(),
             subraces.ToImmutableSortedDictionary(),
             scenarioState,
-            aiMemories.ToImmutableSortedDictionary());
+            aiMemories.ToImmutableSortedDictionary())
+        {
+            PlayId = playId
+        };
 
         TestWorldStateValidator.Validate(state, definitions);
 
@@ -439,7 +450,10 @@ internal sealed class TestWorldEngineBuilder
             sites.ToImmutableSortedDictionary(),
             subraces.ToImmutableSortedDictionary(),
             scenarioState,
-            aiMemories.ToImmutableSortedDictionary());
+            aiMemories.ToImmutableSortedDictionary())
+        {
+            PlayId = playId
+        };
 
         TestWorldStateValidator.Validate(state, definitions);
 

@@ -3,13 +3,18 @@ using System.Collections.ObjectModel;
 
 namespace Gallean.Client;
 
-internal sealed class ScenarioEventPopupViewModel : AbstractLiveBackgroundScreenViewModel
+internal sealed class ScenarioEventPopupViewModel : AbstractGameScreenViewModel
 {
     private readonly ImmutableArray<ScenarioEventPopupMessage> messages;
     private readonly ModId? modId;
     private AssetSoundKey? voice;
 
-    public ScenarioEventPopupViewModel(ImmutableArray<ScenarioEventPopupMessage> messages, ModId? modId)
+    public ScenarioEventPopupViewModel(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        ImmutableArray<ScenarioEventPopupMessage> messages,
+        ModId? modId)
+        : base(gameModel, gameViewModel)
     {
         this.messages = messages;
         this.modId = modId;
@@ -25,6 +30,27 @@ internal sealed class ScenarioEventPopupViewModel : AbstractLiveBackgroundScreen
     public override AssetSoundKey OpenSound => new AssetSoundKey.InterfaceOpen { ModId = modId };
     public override AssetSoundKey? Voice => voice;
     public override bool CanContinue => true;
+
+    internal ExternalDialog FormatAgentDialog()
+    {
+        ScenarioEventPopupMessage message = Messages[Messages.Count - 1].Message;
+
+        return new ExternalDialog(message.PortraitName, string.Concat(message.Spans.Select(span => span.Text)));
+    }
+
+    internal Task ExecuteExternalCommandAsync(ExternalCommand command)
+    {
+        if (command is ExternalCommand.Confirm && IsOpen)
+        {
+            Close();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    protected override void OnSnapshotChanged(GameSnapshot current)
+    {
+    }
 
     protected override bool TryClose()
     {

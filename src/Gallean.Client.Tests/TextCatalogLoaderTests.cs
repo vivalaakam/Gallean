@@ -106,7 +106,8 @@ public sealed class TextCatalogLoaderTests
         {
             TextCatalog catalog = TextCatalogLoader.Load(language);
 
-            Assert.That(catalog.Translations.Keys, Is.EquivalentTo(texts));
+            Assert.That(catalog.Translations.Keys, Is.EquivalentTo(texts),
+                () => $"{language}: missing [{string.Join(", ", texts.Except(catalog.Translations.Keys))}], extra [{string.Join(", ", catalog.Translations.Keys.Except(texts))}]");
         }
     }
 

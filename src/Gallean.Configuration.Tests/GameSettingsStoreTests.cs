@@ -31,7 +31,7 @@ public sealed class GameSettingsStoreTests
         Assert.That(
             sb.ReadTextFile("settings.json").ReplaceLineEndings("\n"),
             Is.EqualTo(
-                "{\n  \"formatVersion\": 6,\n  \"windowed\": false,\n  \"battleSpeed\": \"Fast\",\n  \"uiSize\": \"Large\",\n  \"lockCursor\": true,\n  \"movementSpeed\": \"Fast\",\n  \"language\": \"English\",\n  \"battlePosition\": \"Left\",\n  \"audioLanguage\": \"German\",\n  \"reachHighlight\": true,\n  \"allowPathBattles\": true,\n  \"mapGrid\": false,\n  \"confirmEndTurn\": true,\n  \"nintendoGamepadLayout\": false,\n  \"cycleAllStacks\": false,\n  \"cursorSpeedPercent\": 100,\n  \"soundVolume2\": 40,\n  \"musicVolume2\": 25,\n  \"renderResolution\": 50,\n  \"autoSaveInterval\": 10,\n  \"autoSaveLimit\": 20\n}"));
+                "{\n  \"formatVersion\": 6,\n  \"windowed\": false,\n  \"battleSpeed\": \"Fast\",\n  \"uiSize\": \"Large\",\n  \"lockCursor\": true,\n  \"movementSpeed\": \"Fast\",\n  \"language\": \"English\",\n  \"battlePosition\": \"Left\",\n  \"audioLanguage\": \"German\",\n  \"reachHighlight\": true,\n  \"allowPathBattles\": true,\n  \"mapGrid\": false,\n  \"confirmEndTurn\": true,\n  \"nintendoGamepadLayout\": false,\n  \"cycleAllStacks\": false,\n  \"showTurnIncome\": true,\n  \"cursorSpeedPercent\": 100,\n  \"soundVolume2\": 40,\n  \"musicVolume2\": 25,\n  \"renderResolution\": 50,\n  \"autoSaveInterval\": 10,\n  \"autoSaveLimit\": 20\n}"));
     }
 
     [Test]
