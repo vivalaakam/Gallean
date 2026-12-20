@@ -7,6 +7,7 @@ namespace Gallean.Client;
 internal sealed class CapitalBackdropCache(double blurStrength, double edgeFadeWidth) : IDisposable
 {
     private const double Tolerance = 0.5;
+    private const int MaxEdge = 640;
 
     private SKImage? image;
     private Sprite? sprite;
@@ -61,6 +62,15 @@ internal sealed class CapitalBackdropCache(double blurStrength, double edgeFadeW
     {
         int pixelWidth = Math.Max(1, (int)Math.Ceiling(width));
         int pixelHeight = Math.Max(1, (int)Math.Ceiling(height));
+        int longest = Math.Max(pixelWidth, pixelHeight);
+
+        if (longest > MaxEdge)
+        {
+            double down = (double)MaxEdge / longest;
+            pixelWidth = Math.Max(1, (int)Math.Round(pixelWidth * down));
+            pixelHeight = Math.Max(1, (int)Math.Round(pixelHeight * down));
+        }
+
         float scaleX = pixelWidth / (float)bounds.Width;
         float scaleY = pixelHeight / (float)bounds.Height;
 

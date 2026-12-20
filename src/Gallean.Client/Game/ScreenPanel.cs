@@ -15,7 +15,9 @@ namespace Gallean.Client;
 internal sealed partial class ScreenPanel : Panel
 {
     private readonly Dictionary<Control, AbstractScreenViewModel> screens = [];
-    private RenderTargetBitmap? backdropImage;
+    private const double BackdropSizeSlack = 1;
+
+    private Bitmap? backdropImage;
     private Control? backdropSource;
     private Control? pendingBackdrop;
     private Size backdropSize;
@@ -115,7 +117,7 @@ internal sealed partial class ScreenPanel : Panel
             return;
         }
 
-        if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0 || e.NewSize == backdropSize)
+        if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0 || SameBackdropSize(e.NewSize, backdropSize))
         {
             return;
         }
@@ -203,8 +205,8 @@ internal sealed partial class ScreenPanel : Panel
 
         try
         {
-            RenderTargetBitmap image = BackdropBlur.Create(source, BackdropBlur.Radius);
-            RenderTargetBitmap? previous = backdropImage;
+            Bitmap image = BackdropBlur.Create(source, BackdropBlur.Radius);
+            Bitmap? previous = backdropImage;
             backdropImage = image;
             backdropSource = source;
             backdropSize = panelSize;
@@ -227,7 +229,7 @@ internal sealed partial class ScreenPanel : Panel
 
         if (backdropImage is not null)
         {
-            RenderTargetBitmap image = backdropImage;
+            Bitmap image = backdropImage;
             backdropImage = null;
             Background = null;
             image.Dispose();
@@ -238,9 +240,15 @@ internal sealed partial class ScreenPanel : Panel
     {
         return backdropImage is not null
             && ReferenceEquals(backdropSource, source)
-            && backdropSize == panelSize
+            && SameBackdropSize(backdropSize, panelSize)
             && panelSize.Width > 0
             && panelSize.Height > 0;
+    }
+
+    private static bool SameBackdropSize(Size left, Size right)
+    {
+        return Math.Abs(left.Width - right.Width) < BackdropSizeSlack
+            && Math.Abs(left.Height - right.Height) < BackdropSizeSlack;
     }
 
     private static bool CanCapture(Control source, Size panelSize)
