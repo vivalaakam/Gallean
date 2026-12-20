@@ -84,6 +84,11 @@ internal sealed class GamepadController : IDisposable
             bool isConnected = snapshot is not null;
             GamepadScope.SetIsConnected(window, isConnected);
 
+            if (window is GameView gameView)
+            {
+                gameView.SetGamepadHints(isConnected);
+            }
+
             if (snapshot is { } currentSnapshot)
             {
                 GamepadScope.SetGlyphStyle(window, currentSnapshot.GlyphStyle);

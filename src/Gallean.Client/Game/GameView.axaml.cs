@@ -22,6 +22,8 @@ internal sealed partial class GameView : Window
 
     private readonly Size minSize;
     private Task? exitSaveTask;
+    private bool altHints;
+    private bool gamepadHints;
 
     public GameView()
     {
@@ -384,7 +386,8 @@ internal sealed partial class GameView : Window
     {
         if (e.Key is Key.LeftAlt or Key.RightAlt)
         {
-            ViewModel?.ShowHints = true;
+            altHints = true;
+            ApplyHints();
         }
         else if (e.KeyModifiers == KeyModifiers.Meta && (e.Key == Key.W || e.PhysicalKey == PhysicalKey.W))
         {
@@ -408,13 +411,34 @@ internal sealed partial class GameView : Window
     {
         if (e.Key is Key.LeftAlt or Key.RightAlt)
         {
-            ViewModel?.ShowHints = false;
+            altHints = false;
+            ApplyHints();
         }
     }
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        ViewModel?.ShowHints = false;
+        altHints = false;
+        ApplyHints();
+    }
+
+    internal void SetGamepadHints(bool enabled)
+    {
+        if (gamepadHints == enabled)
+        {
+            return;
+        }
+
+        gamepadHints = enabled;
+        ApplyHints();
+    }
+
+    private void ApplyHints()
+    {
+        if (ViewModel is not null)
+        {
+            ViewModel.ShowHints = altHints || gamepadHints;
+        }
     }
 
     private void OnDetailsPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -598,18 +622,19 @@ internal sealed partial class GameView : Window
 
         if (firstCandidate is not null)
         {
-            firstCandidate.Focus();
+            firstCandidate.Focus(NavigationMethod.Directional);
             return true;
         }
 
-        (root as IInputElement)?.Focus();
+        // Unspecified focus does not set :focus-visible, so a gamepad selection has no glow.
+        (root as IInputElement)?.Focus(NavigationMethod.Directional);
         return false;
 
         static bool TryFocusTarget(Control target)
         {
             if (target.Focusable)
             {
-                target.Focus();
+                target.Focus(NavigationMethod.Directional);
                 return true;
             }
 
@@ -620,7 +645,7 @@ internal sealed partial class GameView : Window
                 selectedContainer.Focusable &&
                 selectedContainer.IsEffectivelyEnabled)
             {
-                selectedContainer.Focus();
+                selectedContainer.Focus(NavigationMethod.Directional);
                 return true;
             }
 
@@ -632,7 +657,7 @@ internal sealed partial class GameView : Window
                     input.IsEffectivelyEnabled &&
                     (descendant is not InputElement element || KeyboardNavigation.GetIsTabStop(element)))
                 {
-                    input.Focus();
+                    input.Focus(NavigationMethod.Directional);
                     return true;
                 }
             }

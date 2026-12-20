@@ -612,7 +612,7 @@ internal sealed partial class WorldVisual : AbstractAnimatedVisual
                 ambientSoundController.Stop();
             }
 
-            if (redraw)
+            if (redraw && IsEffectivelyVisible)
             {
                 didRedraw = true;
                 redrawRequested = false;

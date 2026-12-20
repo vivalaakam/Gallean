@@ -236,6 +236,27 @@ public sealed class GamepadControllerTests
 
         MainMenuScreenView mainMenu = window.GetVisualDescendants().OfType<MainMenuScreenView>().First();
         Assert.That(window.FocusManager?.GetFocusedElement(), Is.EqualTo(mainMenu.NewCampaign));
+        PlateChrome chrome = mainMenu.NewCampaign.GetVisualDescendants().OfType<PlateChrome>().First();
+        Assert.That(chrome.Glow, Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task GamepadConnected_ShowsHintsUntilDisconnected()
+    {
+        using Sandbox sb = Sandbox.Create();
+        (GameView window, GameViewModel gameViewModel, FakeGamepadStateReader reader) = CreateHarness(sb);
+
+        gameViewModel.ShowScreen(new MainMenuScreenViewModel(gameViewModel, saves: []));
+
+        reader.Snapshot = Snapshot();
+        await SkipFramesAsync(3);
+
+        Assert.That(gameViewModel.ShowHints, Is.True);
+
+        reader.Snapshot = null;
+        await SkipFramesAsync(3);
+
+        Assert.That(gameViewModel.ShowHints, Is.False);
     }
 
     [AvaloniaTest]

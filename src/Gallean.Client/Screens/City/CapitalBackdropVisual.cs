@@ -9,6 +9,7 @@ internal sealed partial class CapitalBackdropVisual : Control
     private const double BlurStrength = 30;
     private const double EdgeFadeWidth = 0.015;
 
+    private readonly CapitalBackdropCache cache = new(BlurStrength, EdgeFadeWidth);
     private AssetCache<Sprite>.Lease? lease;
     private Sprite? sprite;
 
@@ -52,6 +53,7 @@ internal sealed partial class CapitalBackdropVisual : Control
         lease?.Dispose();
         lease = null;
         sprite = null;
+        cache.Dispose();
     }
 
     private void RefreshSprite()
@@ -88,7 +90,7 @@ internal sealed partial class CapitalBackdropVisual : Control
                 sprite.Metadata.Width * scale.X,
                 sprite.Metadata.Height * scale.Y);
 
-            context.Custom(new CapitalBackdropRenderOperation(bounds, viewport, sprite, BlurStrength, EdgeFadeWidth));
+            context.Custom(new CapitalBackdropRenderOperation(bounds, viewport, sprite, cache));
         }
     }
 }
