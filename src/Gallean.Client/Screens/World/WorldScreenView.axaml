@@ -687,7 +687,7 @@
       </ContentControl>
     </Popup>
     <Grid IsVisible="{Binding IsActive}" IsHitTestVisible="False">
-      <local:WorldRadialMenu x:Name="RadialMenu" IsVisible="False"
+      <local:RadialMenu x:Name="RadialMenu" IsVisible="False"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Grid>
   </Grid>

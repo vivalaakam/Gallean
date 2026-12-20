@@ -116,6 +116,17 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => reader.ReadCount > before, "GamepadController did not poll the reader.");
     }
 
+    private static async Task SelectCityWheelOptionAsync(
+        CityTabView city, FakeGamepadStateReader reader, bool forParty, int index, int count)
+    {
+        reader.Snapshot = Snapshot(leftTrigger: !forParty, rightTrigger: forParty);
+        await WaitUntilAsync(() => city.ActionWheel.IsVisible, "The city tab radial menu did not open.");
+        double angle = -Math.PI / 2 + index * Math.Tau / count;
+        reader.Snapshot = Snapshot(stickX: (int)(25000 * Math.Cos(angle)), stickY: (int)(25000 * Math.Sin(angle)));
+        await WaitForPollAsync(reader);
+        Assert.That(city.ActionWheel.IsVisible, Is.True);
+    }
+
     private static async Task TapAsync(FakeGamepadStateReader reader, GamepadSnapshot pressed)
     {
         reader.Snapshot = pressed;
@@ -1070,7 +1081,7 @@ public sealed class GamepadControllerTests
     }
 
     [AvaloniaTest]
-    public async Task CityTab_L2FaceButtonChords_UpdateDisabledStatesAndExecuteUnitActions()
+    public async Task CityTab_PartyWheel_ExecutesActionsOnTheFocusedUnit()
     {
         using Sandbox sb = Sandbox.Create();
 
@@ -1222,69 +1233,41 @@ public sealed class GamepadControllerTests
         woundedSlotButton.Focus();
         await SkipFramesAsync(2);
 
-        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
-        Assert.That(cityView.ActionButtonsPanel.Classes.Contains("gamepad-chord-ready"), Is.True);
-        Assert.That(cityView.HealButton.IsEnabled, Is.True);
-        Assert.That(cityView.ResurrectButton.IsEnabled, Is.False);
-        Assert.That(cityView.DismissButton.IsEnabled, Is.True);
-        Assert.That(cityView.LockTypeButton.IsEnabled, Is.True);
-
-        reader.Snapshot = Snapshot(b: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: true, index: 1, count: 4);
+        Assert.That(cityView.HealButton.IsEffectivelyVisible, Is.False);
+        await TapAsync(reader, Snapshot(a: true));
+        Assert.That(cityView.ActionWheel.IsVisible, Is.True, "Resurrect should be disabled for a living unit.");
+        await TapAsync(reader, Snapshot(b: true));
+        Assert.That(cityView.ActionWheel.IsVisible, Is.False);
         Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
 
-        reader.Snapshot = Snapshot(a: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await WaitUntilAsync(() => !cityView.HealButton.IsEnabled, "L2 + A did not heal the wounded unit.");
-        Assert.That(session.World.State.Stacks[stack.Id].Units.GetUnits().First(u => u.Unit.Id == woundedSoldier.Id).Unit.Hitpoints, Is.EqualTo(100));
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: true, index: 0, count: 4);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units.GetUnits()
+            .First(u => u.Unit.Id == woundedSoldier.Id).Unit.Hitpoints == 100, "R2 wheel did not heal the wounded unit.");
 
-        reader.Snapshot = Snapshot(y: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + Y did not open Lock unit type prompt.");
-
-        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await TapAsync(reader, Snapshot(a: true, glyphStyle: GamepadGlyphStyle.PlayStation));
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: true, index: 3, count: 4);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "R2 wheel did not open Lock unit type prompt.");
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Lock prompt did not return to city.");
-        await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units.GetUnits().First(u => u.Unit.Id == woundedSoldier.Id).Unit.IsTypeLocked, "Unit type was not locked.");
-
-        woundedSlotButton.Focus();
-        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
-        Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
+        await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units.GetUnits()
+            .First(u => u.Unit.Id == woundedSoldier.Id).Unit.IsTypeLocked, "Unit type was not locked.");
 
         deadSlotButton.Focus();
         await SkipFramesAsync(2);
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: true, index: 1, count: 4);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison.GetUnits()
+            .First(u => u.Unit.Id == deadSoldier.Id).Unit.Hitpoints > 0, "R2 wheel did not resurrect the dead unit.");
 
-        Assert.That(cityView.HealButton.IsEnabled, Is.False);
-        Assert.That(cityView.ResurrectButton.IsEnabled, Is.True);
-        Assert.That(cityView.DismissButton.IsEnabled, Is.True);
-
-        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(b: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison.GetUnits().First(u => u.Unit.Id == deadSoldier.Id).Unit.Hitpoints > 0, "L2 + B did not resurrect the dead unit.");
-
-        reader.Snapshot = Snapshot(x: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + X did not open Dismiss prompt.");
-
-        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
-        await WaitForPollAsync(reader);
-        await TapAsync(reader, Snapshot(a: true, glyphStyle: GamepadGlyphStyle.PlayStation));
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: true, index: 2, count: 4);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "R2 wheel did not open Dismiss prompt.");
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Dismiss prompt did not return to city.");
-        await WaitUntilAsync(() => !session.World.State.Fortifications[capital.Id].Garrison.GetUnits().Any(u => u.Unit.Id == deadSoldier.Id), "L2 + X did not dismiss the unit.");
+        await WaitUntilAsync(() => !session.World.State.Fortifications[capital.Id].Garrison.GetUnits()
+            .Any(u => u.Unit.Id == deadSoldier.Id), "R2 wheel did not dismiss the unit.");
     }
 
     [AvaloniaTest]
@@ -1554,7 +1537,7 @@ public sealed class GamepadControllerTests
     }
 
     [AvaloniaTest]
-    public async Task CityTab_ActionButton_FocusesFirstValidTargetUnit()
+    public async Task CityTab_ActionCommands_FocusFirstValidTargetUnit()
     {
         using Sandbox sb = Sandbox.Create();
 
@@ -1691,26 +1674,24 @@ public sealed class GamepadControllerTests
         Assert.That(cityView.ResurrectButton.IsEnabled, Is.True);
         Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
 
-        await TapAsync(reader, Snapshot(a: true));
+        cityView.HealButton.Command!.Execute(null);
         await WaitUntilAsync(
             () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focused &&
                   focused.UnitId == woundedSoldier.Id,
-            "Clicking Heal button did not focus the first healable unit.");
+            "Heal command did not focus the first healable unit.");
 
-        await TapAsync(reader, Snapshot(b: true));
+        ((CityTabViewModel)management.SelectedTab!).CancelTargetingCommand.Execute(null);
         await SkipFramesAsync(2);
 
-        cityView.ResurrectButton.Focus();
-        await SkipFramesAsync(2);
-        await TapAsync(reader, Snapshot(a: true));
+        cityView.ResurrectButton.Command!.Execute(null);
         await WaitUntilAsync(
             () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focused &&
                   focused.UnitId == deadSoldier.Id,
-            "Clicking Resurrect button did not focus the first dead unit.");
+            "Resurrect command did not focus the first dead unit.");
     }
 
     [AvaloniaTest]
-    public async Task CityTab_InventoryTransferAndR2Chords_WorkEndToEnd()
+    public async Task CityTab_PartyAndCityWheels_WorkEndToEnd()
     {
         using Sandbox sb = Sandbox.Create();
 
@@ -1836,70 +1817,42 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
         CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
 
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(dpadLeft: true, leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: false, index: 4, count: 5);
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => session.World.State.Fortifications[capital.Id].Inventory.Items.IsEmpty &&
                   session.World.State.Stacks[stack.Id].Inventory.Items.Length == 2,
-            "L2 + Left did not transfer all inventory from city to party.");
+            "L2 wheel did not transfer all inventory from city to party.");
 
-        reader.Snapshot = Snapshot(dpadRight: true, leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: false, index: 3, count: 5);
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => session.World.State.Stacks[stack.Id].Inventory.Items.IsEmpty &&
                   session.World.State.Fortifications[capital.Id].Inventory.Items.Length == 2,
-            "L2 + Right did not transfer all inventory from party to city.");
+            "L2 wheel did not transfer all inventory from party to city.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
-        Assert.That(cityView.ActionButtonsPanel.Classes.Contains("gamepad-r2-ready"), Is.True);
-
-        reader.Snapshot = Snapshot(y: true, rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: false, index: 1, count: 5);
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => session.World.State.Stacks[stack.Id].Units.GetUnits().Any(u => u.Unit.Id == garrisonSoldier.Id),
-            "R2 + Triangle did not auto-fit the party.");
+            "L2 wheel did not auto-fit the party.");
 
-        reader.Snapshot = Snapshot(a: true, rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
-        Assert.That(gameViewModel.TopScreen, Is.SameAs(management), "R2 + Cross should not open leader hire while a leader is already in the city.");
-
-        reader.Snapshot = Snapshot(b: true, rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: false, index: 2, count: 5);
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => session.World.State.Stacks[stack.Id].Position != capital.Entrance,
-            "R2 + Circle did not exit the party from the city.");
+            "L2 wheel did not exit the party from the city.");
 
         ManagementScreenViewModel managementWithoutLeader = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
         gameViewModel.ShowScreen(managementWithoutLeader);
-        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not reattach.");
+        await WaitUntilAsync(() => window.GetTopScreenRoot()?.GetVisualDescendants().OfType<CityTabView>().Any() == true,
+            "CityTabView did not reattach.");
+        CityTabView emptyCity = window.GetTopScreenRoot()!.GetVisualDescendants().OfType<CityTabView>().First();
 
-        reader.Snapshot = Snapshot(a: true, rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(
-            () => gameViewModel.TopScreen is LeaderPurchaseViewModel,
-            "R2 + Cross did not open leader hire when no leader is in the city.");
+        await SelectCityWheelOptionAsync(emptyCity, reader, forParty: false, index: 1, count: 2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is LeaderPurchaseViewModel,
+            "L2 wheel did not open leader hire when no leader is in the city.");
     }
 
     [AvaloniaTest]
@@ -2291,7 +2244,7 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == alphaId).IsSelected, "Alpha was not selected.");
 
         WorldStackItemViewModel hero = world.StackItems.First(i => i.StackId == alphaId);
-        WorldRadialMenu menu = worldView.FindControl<WorldRadialMenu>("RadialMenu")!;
+        RadialMenu menu = worldView.FindControl<RadialMenu>("RadialMenu")!;
         await OpenHeroRadialMenuAsync(Snapshot());
         Assert.That(menu.GetVisualDescendants().OfType<SpriteVisual>().Any(sprite => sprite.SpriteKey == hero.PortraitKey), Is.True);
         Assert.That(menu.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == hero.LeaderName), Is.True);
@@ -2355,7 +2308,7 @@ public sealed class GamepadControllerTests
     }
 
     [AvaloniaTest]
-    public async Task CityTab_RightTriggerSquare_UpgradesCityNotCapital()
+    public async Task CityTab_CityWheel_UpgradesCityNotCapital()
     {
         using Sandbox sb = Sandbox.Create();
         TestAssetProviderBuilder assetBuilder = new();
@@ -2447,32 +2400,25 @@ public sealed class GamepadControllerTests
         gameViewModel.ShowScreen(capitalScreen);
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "Capital CityTabView did not attach.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
-
-        Assert.That(gameViewModel.TopScreen, Is.SameAs(capitalScreen), "R2 + Square should not trigger upgrade in Capital.");
+        CityTabView capitalView = window.GetTopScreenRoot()!.GetVisualDescendants().OfType<CityTabView>().First();
+        await SelectCityWheelOptionAsync(capitalView, reader, forParty: false, index: 0, count: 2);
+        await TapAsync(reader, Snapshot(a: true));
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(capitalScreen));
+        Assert.That(capitalView.ActionWheel.IsVisible, Is.True, "Upgrade should be disabled in the capital.");
+        await TapAsync(reader, Snapshot(b: true));
 
         ManagementScreenViewModel cityScreen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, city.Id);
         gameViewModel.ShowScreen(cityScreen);
         await WaitUntilAsync(
-            () => window.GetVisualDescendants().OfType<CityTabView>().Any(v => v.DataContext is CityTabViewModel vm && vm.UpgradeCommand.CanExecute(null)),
+            () => window.GetTopScreenRoot()?.GetVisualDescendants().OfType<CityTabView>()
+                .Any(v => v.DataContext is CityTabViewModel vm && vm.UpgradeCommand.CanExecute(null)) == true,
             "CityTabView for upgradable city did not attach.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(
-            () => gameViewModel.TopScreen is ConfirmPromptViewModel,
-            "R2 + Square did not open city upgrade confirmation.");
+        CityTabView cityView = window.GetTopScreenRoot()!.GetVisualDescendants().OfType<CityTabView>().First();
+        await SelectCityWheelOptionAsync(cityView, reader, forParty: false, index: 0, count: 2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel,
+            "L2 wheel did not open city upgrade confirmation.");
     }
 
     [AvaloniaTest]

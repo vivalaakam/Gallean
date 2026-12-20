@@ -7,9 +7,9 @@ using System.Windows.Input;
 
 namespace Gallean.Client;
 
-internal sealed record WorldRadialOption(IconMoniker Icon, string Label, ICommand Command, object? Parameter = null);
+internal sealed record RadialOption(IconMoniker Icon, string Label, ICommand Command, object? Parameter = null);
 
-internal sealed class WorldRadialMenu : StackPanel
+internal sealed class RadialMenu : StackPanel
 {
     private const double OuterRadius = 108;
     private const double MapInnerRadius = 37;
@@ -23,9 +23,9 @@ internal sealed class WorldRadialMenu : StackPanel
 
     private readonly TextBlock title = new() { Foreground = IconColor, FontSize = 18 };
     private static readonly ImmutablePen BorderPen = new(Rim, 1.5);
-    private IReadOnlyList<WorldRadialOption> options = [];
+    private IReadOnlyList<RadialOption> options = [];
     private StreamGeometry[] sectors = [];
-    private WorldStackItemViewModel? hero;
+    private AssetSpriteKey? portraitKey;
     private readonly Canvas wheel = new()
     {
         Width = OuterRadius * 2,
@@ -35,7 +35,7 @@ internal sealed class WorldRadialMenu : StackPanel
     private readonly WheelSurface surface;
     private int selectedIndex;
 
-    public WorldRadialMenu()
+    public RadialMenu()
     {
         IsHitTestVisible = false;
         Spacing = 10;
@@ -63,19 +63,17 @@ internal sealed class WorldRadialMenu : StackPanel
             context.DrawGeometry(i == selectedIndex ? SelectedFill : RestingFill, BorderPen, sectors[i]);
         }
 
-        if (hero is not null)
+        if (portraitKey is not null)
         {
             context.DrawEllipse(RestingFill, BorderPen, new Point(OuterRadius, OuterRadius), HeroInnerRadius, HeroInnerRadius);
         }
     }
 
-    public WorldRadialOption SelectedOption => options[selectedIndex];
-
-    public void Open(IReadOnlyList<WorldRadialOption> menuOptions, WorldStackItemViewModel? selectedHero = null)
+    public void Open(IReadOnlyList<RadialOption> menuOptions, AssetSpriteKey? portrait = null, string? name = null)
     {
         options = menuOptions;
-        hero = selectedHero;
-        double innerRadius = hero is null ? MapInnerRadius : HeroInnerRadius;
+        portraitKey = portrait;
+        double innerRadius = portraitKey is null ? MapInnerRadius : HeroInnerRadius;
         double sectorAngle = Math.Tau / options.Count;
         sectors = new StreamGeometry[options.Count];
         wheel.Children.Clear();
@@ -83,7 +81,7 @@ internal sealed class WorldRadialMenu : StackPanel
 
         for (int i = 0; i < options.Count; i++)
         {
-            WorldRadialOption option = options[i];
+            RadialOption option = options[i];
             double angle = FirstAngle + i * sectorAngle;
             sectors[i] = CreateSector(angle, sectorAngle, innerRadius);
             IconVisual icon = new()
@@ -100,7 +98,7 @@ internal sealed class WorldRadialMenu : StackPanel
             wheel.Children.Add(icon);
         }
 
-        if (hero is not null)
+        if (portraitKey is not null)
         {
             double diameter = 2 * (HeroInnerRadius - 1);
             EllipseClipDecorator plate = new()
@@ -111,7 +109,7 @@ internal sealed class WorldRadialMenu : StackPanel
                 {
                     Children =
                     {
-                        new SpriteVisual { SpriteKey = hero.PortraitKey, Stretch = Stretch.UniformToFill },
+                        new SpriteVisual { SpriteKey = portraitKey, Stretch = Stretch.UniformToFill },
                         new Border
                         {
                             Background = RestingFill,
@@ -123,7 +121,7 @@ internal sealed class WorldRadialMenu : StackPanel
                             MaxWidth = 82,
                             Child = new TextBlock
                             {
-                                Text = hero.LeaderName,
+                                Text = name,
                                 Foreground = IconColor,
                                 TextAlignment = TextAlignment.Center,
                                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -140,6 +138,21 @@ internal sealed class WorldRadialMenu : StackPanel
 
         Select(0);
         IsVisible = true;
+    }
+
+    public void Confirm()
+    {
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        RadialOption option = options[selectedIndex];
+        if (option.Command.CanExecute(option.Parameter))
+        {
+            IsVisible = false;
+            option.Command.Execute(option.Parameter);
+        }
     }
 
     public void UpdateSelection(GamepadSnapshot snapshot)
@@ -194,7 +207,7 @@ internal sealed class WorldRadialMenu : StackPanel
     private static Point OnCircle(double radius, double angle) =>
         new(OuterRadius + Math.Cos(angle) * radius, OuterRadius + Math.Sin(angle) * radius);
 
-    private sealed class WheelSurface(WorldRadialMenu menu) : Control
+    private sealed class WheelSurface(RadialMenu menu) : Control
     {
         public override void Render(DrawingContext context) => menu.DrawWheel(context);
     }

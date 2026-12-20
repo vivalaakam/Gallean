@@ -27,6 +27,7 @@ internal sealed class GamepadController : IDisposable
     private bool wasYPressed;
     private Visual? lastFallbackRoot;
     private WorldScreenView? lastActiveWorld;
+    private RadialMenu? lastCityWheel;
     private bool wasLeftTriggerHeld;
     private bool wasRightTriggerHeld;
 
@@ -58,6 +59,7 @@ internal sealed class GamepadController : IDisposable
         lastActiveWorld?.World.SetGamepadPanDirection(default);
         lastActiveWorld?.CancelRadialMenu();
         lastActiveWorld = null;
+        DismissCityWheel();
         pointerMovedSubscription.Dispose();
         pointerPressedSubscription.Dispose();
         keyboardInputSubscription.Dispose();
@@ -134,6 +136,13 @@ internal sealed class GamepadController : IDisposable
             }
 
             WorldScreenView? activeWorld = GetActiveWorldView();
+            CityTabView? activeCity = isConnected ? GetActiveCityView() : null;
+            RadialMenu? cityWheel = activeCity?.ActionWheel;
+            if (!ReferenceEquals(lastCityWheel, cityWheel))
+            {
+                DismissCityWheel();
+                lastCityWheel = cityWheel;
+            }
 
             if (!ReferenceEquals(lastActiveWorld, activeWorld))
             {
@@ -147,7 +156,8 @@ internal sealed class GamepadController : IDisposable
             bool openMapMenu = leftTriggerHeld && !wasLeftTriggerHeld;
             bool openHeroMenu = rightTriggerHeld && !wasRightTriggerHeld;
             bool openRadialMenu = openMapMenu || openHeroMenu;
-            bool radialInput = worldMode && (openRadialMenu || activeWorld!.IsRadialMenuOpen);
+            RadialMenu? actionWheel = isConnected ? activeWorld?.ActionWheel ?? cityWheel : null;
+            bool radialInput = actionWheel is not null && (openRadialMenu || actionWheel.IsVisible);
             IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(snapshot, worldMode, radialInput);
 
             if (snapshot is not { } input)
@@ -162,24 +172,39 @@ internal sealed class GamepadController : IDisposable
 
             if (radialInput)
             {
-                activeWorld!.World.SetGamepadPanDirection(default);
+                activeWorld?.World.SetGamepadPanDirection(default);
                 pointerController.Deactivate(timestamp);
 
                 GamepadSnapshot radialSnapshot = snapshot!.Value;
                 if (radialSnapshot.B && !wasBPressed)
                 {
-                    activeWorld.CancelRadialMenu();
+                    actionWheel!.IsVisible = false;
                 }
                 else if (openRadialMenu && window.DataContext is GameViewModel game)
                 {
-                    activeWorld.OpenRadialMenu(forHero: !openMapMenu, game);
+                    if (activeWorld is not null)
+                    {
+                        activeWorld.OpenRadialMenu(forHero: !openMapMenu, game);
+                    }
+                    else
+                    {
+                        activeCity!.OpenRadialMenu(forParty: !openMapMenu);
+                    }
                 }
                 else
                 {
-                    activeWorld.UpdateRadialMenu(radialSnapshot);
+                    if (activeWorld is not null)
+                    {
+                        activeWorld.UpdateRadialMenu(radialSnapshot);
+                    }
+                    else
+                    {
+                        actionWheel!.UpdateSelection(radialSnapshot);
+                    }
+
                     if (radialSnapshot.A && !wasAPressed)
                     {
-                        activeWorld.ExecuteRadialAction();
+                        actionWheel!.Confirm();
                     }
                 }
             }
@@ -246,6 +271,26 @@ internal sealed class GamepadController : IDisposable
         }
 
         return gameView.GetTopScreenRoot() as WorldScreenView;
+    }
+
+    private CityTabView? GetActiveCityView()
+    {
+        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: CityTabViewModel } } gameView)
+        {
+            return null;
+        }
+
+        return gameView.GetTopScreenRoot()?.GetVisualDescendants()
+            .OfType<CityTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
+    }
+
+    private void DismissCityWheel()
+    {
+        if (lastCityWheel is not null)
+        {
+            lastCityWheel.IsVisible = false;
+            lastCityWheel = null;
+        }
     }
 
     private bool IsWindowActive()

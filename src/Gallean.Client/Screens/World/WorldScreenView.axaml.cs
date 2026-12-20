@@ -39,6 +39,8 @@ internal sealed partial class WorldScreenView : UserControl
 
     internal bool IsRadialMenuOpen => RadialMenu.IsVisible;
 
+    internal RadialMenu ActionWheel => RadialMenu;
+
     internal void OpenRadialMenu(bool forHero, GameViewModel game)
     {
         if (forHero)
@@ -50,7 +52,7 @@ internal sealed partial class WorldScreenView : UserControl
             }
 
             radialHero = hero;
-            List<WorldRadialOption> options =
+            List<RadialOption> options =
             [
                 new(IconMoniker.Stack, TextKey.For("Inspect").Translation, ViewModel.InspectStackCommand),
                 new(IconMoniker.ChevronsRight, TextKey.For("Continue").Translation, ViewModel.ContinuePathCommand),
@@ -60,11 +62,11 @@ internal sealed partial class WorldScreenView : UserControl
             {
                 foreach (WorldStackActionItemViewModel item in actions.Items)
                 {
-                    options.Add(new WorldRadialOption(item.Icon, item.Label, ViewModel.ActivateStackActionCommand, item.Action));
+                    options.Add(new RadialOption(item.Icon, item.Label, ViewModel.ActivateStackActionCommand, item.Action));
                 }
             }
 
-            RadialMenu.Open(options, hero);
+            RadialMenu.Open(options, hero.PortraitKey, hero.LeaderName);
             return;
         }
 
@@ -94,15 +96,6 @@ internal sealed partial class WorldScreenView : UserControl
     {
         RadialMenu.IsVisible = false;
         radialHero = null;
-    }
-
-    internal void ExecuteRadialAction()
-    {
-        if (RadialMenu.IsVisible && RadialMenu.SelectedOption is { } option && option.Command.CanExecute(option.Parameter))
-        {
-            CancelRadialMenu();
-            option.Command.Execute(option.Parameter);
-        }
     }
 
     private void OnWorldPointerPressed(object? sender, PointerPressedEventArgs e)

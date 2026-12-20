@@ -14,7 +14,7 @@ public sealed class GamepadEmulatorTests
     [TestCase(-1, 0, 4)]
     public void RadialMenu_HighlightsSectorForDirection(double x, double y, int expected)
     {
-        Assert.That(WorldRadialMenu.ResolveSector(new Vector(x, y), 5), Is.EqualTo(expected));
+        Assert.That(RadialMenu.ResolveSector(new Vector(x, y), 5), Is.EqualTo(expected));
     }
 
     [Test]

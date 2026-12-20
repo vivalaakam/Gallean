@@ -1,10 +1,11 @@
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
+using Gallean.Client.Texts;
 
 namespace Gallean.Client;
 
@@ -13,7 +14,6 @@ internal sealed partial class CityTabView : UserControl
     private UnitGridSlotReference? focusedUnitSlot;
     private UnitGridSlotReference? hoveredUnitSlot;
     private CityTabViewModel? subscribedViewModel;
-    private IDisposable? topLevelKeyDownSubscription;
 
     public CityTabView()
     {
@@ -35,23 +35,21 @@ internal sealed partial class CityTabView : UserControl
     {
         base.OnDataContextChanged(e);
 
+        if (RadialMenu is { } wheel)
+        {
+            wheel.IsVisible = false;
+        }
+
         if (subscribedViewModel is not null)
         {
-            subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             subscribedViewModel.FocusSlotRequested -= OnFocusSlotRequested;
-            subscribedViewModel.SetActiveUnitSlot(null);
-            subscribedViewModel.SetLeftTriggerHeld(false);
             subscribedViewModel = null;
         }
 
         if (CurrentViewModel is { } viewModel)
         {
             subscribedViewModel = viewModel;
-            viewModel.PropertyChanged += OnViewModelPropertyChanged;
             viewModel.FocusSlotRequested += OnFocusSlotRequested;
-            viewModel.SetLeftTriggerHeld(GamepadScope.GetIsLeftTriggerHeld(this));
-            SyncActiveUnitSlot();
-            UpdateChordHighlight();
 
             if (this.IsAttachedToVisualTree())
             {
@@ -63,13 +61,6 @@ internal sealed partial class CityTabView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-
-        if (topLevel is not null)
-        {
-            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
-        }
 
         ScheduleInitialFocus();
     }
@@ -97,38 +88,10 @@ internal sealed partial class CityTabView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        RadialMenu.IsVisible = false;
 
-        topLevelKeyDownSubscription?.Dispose();
-        topLevelKeyDownSubscription = null;
         focusedUnitSlot = null;
         hoveredUnitSlot = null;
-        CurrentViewModel?.SetActiveUnitSlot(null);
-        CurrentViewModel?.SetLeftTriggerHeld(false);
-        ActionButtonsPanel.Classes.Set("gamepad-chord-ready", false);
-        ActionButtonsPanel.Classes.Set("gamepad-r2-ready", false);
-    }
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-
-        if (change.Property == GamepadScope.IsLeftTriggerHeldProperty)
-        {
-            CurrentViewModel?.SetLeftTriggerHeld(GamepadScope.GetIsLeftTriggerHeld(this));
-            UpdateChordHighlight();
-        }
-        else if (change.Property == GamepadScope.IsRightTriggerHeldProperty)
-        {
-            UpdateChordHighlight();
-        }
-    }
-
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(CityTabViewModel.HasActiveUnit))
-        {
-            UpdateChordHighlight();
-        }
     }
 
     private void OnFocusSlotRequested(UnitGridSlotReference targetSlot)
@@ -136,119 +99,71 @@ internal sealed partial class CityTabView : UserControl
         Dispatcher.UIThread.Post(() => RefocusUnitSlot(targetSlot), DispatcherPriority.Loaded);
     }
 
-    private void UpdateChordHighlight()
-    {
-        bool l2Ready = CurrentViewModel is { HasActiveUnit: true } && GamepadScope.GetIsLeftTriggerHeld(this);
-        bool r2Ready = CurrentViewModel is { TargetedAction: null } &&
-                       !GamepadScope.GetIsLeftTriggerHeld(this) &&
-                       GamepadScope.GetIsRightTriggerHeld(this);
-        ActionButtonsPanel.Classes.Set("gamepad-chord-ready", l2Ready);
-        ActionButtonsPanel.Classes.Set("gamepad-r2-ready", r2Ready);
-    }
+    internal RadialMenu ActionWheel => RadialMenu;
 
-    private void OnKeyDownTunnel(object? sender, KeyEventArgs e)
+    internal void OpenRadialMenu(bool forParty)
     {
-        if (e.Handled ||
-            e.KeyDeviceType != KeyDeviceType.Gamepad ||
-            CurrentViewModel is not { IsSelected: true } viewModel ||
-            !ReferenceEquals(viewModel.Screen.Game.TopScreen, viewModel.Screen))
+        if (CurrentViewModel is not { IsSelected: true, TargetedAction: null } viewModel)
         {
             return;
         }
 
-        CityTabViewModel.UnitActionType? action = e.Key switch
+        if (!forParty)
         {
-            GamepadVirtualKeys.LeftTriggerA => CityTabViewModel.UnitActionType.Heal,
-            GamepadVirtualKeys.LeftTriggerB => CityTabViewModel.UnitActionType.Resurrect,
-            GamepadVirtualKeys.LeftTriggerX => CityTabViewModel.UnitActionType.Dismiss,
-            GamepadVirtualKeys.LeftTriggerY => CityTabViewModel.UnitActionType.LockType,
-            _ => null
-        };
+            List<RadialOption> cityOptions =
+            [
+                new(IconMoniker.Fortification, TextKey.For("Upgrade city").Translation, viewModel.UpgradeCommand)
+            ];
+            if (viewModel.HasStack)
+            {
+                cityOptions.Add(new(IconMoniker.Transform, TextKey.For("Auto-fit party").Translation, viewModel.AutoFitCommand));
+                cityOptions.Add(new(IconMoniker.Exit, TextKey.For("Exit city").Translation, viewModel.ExitStackCommand));
+                string transferLabel = TextKey.For("Transfer all items").Translation;
+                cityOptions.Add(new(IconMoniker.ChevronsRight, transferLabel + " → " + TextKey.For("City inventory").Translation,
+                    viewModel.TransferAllCommand, InventoryTransferDirection.ToOther));
+                cityOptions.Add(new(IconMoniker.ChevronsLeft, transferLabel + " → " + TextKey.For("Party inventory").Translation,
+                    viewModel.TransferAllCommand, InventoryTransferDirection.FromOther));
+            }
+            else
+            {
+                cityOptions.Add(new(IconMoniker.Stack, TextKey.For("Hire leader").Translation, viewModel.LeaderBlankslate.HireCommand));
+            }
 
-        if (action is not null)
-        {
-            e.Handled = true;
-            ExecuteActiveUnitActionAsync(viewModel, action.Value).FileAndForget();
+            RadialMenu.Open(cityOptions);
             return;
         }
 
-        if (TryHandleCityChord(viewModel, e.Key))
+        UnitGridSlotReference? reference = hoveredUnitSlot ?? focusedUnitSlot;
+        UnitGridSlotViewModel? slot = reference?.Grid.Slots.FirstOrDefault(item => item.Reference == reference);
+        List<RadialOption> partyOptions = [];
+        if (slot?.UnitId is { } unitId)
         {
-            e.Handled = true;
-        }
-    }
+            UnitGridSlotReference target = slot.Reference;
+            partyOptions.Add(UnitOption(CityTabViewModel.UnitActionType.Heal, IconMoniker.Heal, "Heal unit"));
+            partyOptions.Add(UnitOption(CityTabViewModel.UnitActionType.Resurrect, IconMoniker.Resurrect, "Resurrect unit"));
+            partyOptions.Add(UnitOption(CityTabViewModel.UnitActionType.Dismiss, IconMoniker.Delete, "Dismiss unit"));
+            partyOptions.Add(UnitOption(CityTabViewModel.UnitActionType.LockType, IconMoniker.Locked, "Lock unit type"));
 
-    private static bool TryHandleCityChord(CityTabViewModel viewModel, Key key)
-    {
-        switch (key)
+            RadialOption UnitOption(CityTabViewModel.UnitActionType action, IconMoniker icon, string label) =>
+                new(icon, TextKey.For(label).Translation, new AsyncRelayCommand(
+                    async () =>
+                    {
+                        if (await viewModel.TryExecuteUnitMenuActionAsync(action, target, unitId) &&
+                            action is CityTabViewModel.UnitActionType.Heal or CityTabViewModel.UnitActionType.Resurrect)
+                        {
+                            OnFocusSlotRequested(target);
+                        }
+                    },
+                    () => viewModel.CanExecuteUnitMenuAction(action, target, unitId)));
+        }
+
+        if (partyOptions.Count == 0)
         {
-            case GamepadVirtualKeys.LeftTriggerLeft:
-                if (viewModel.TargetedAction is null &&
-                    viewModel.TransferAllCommand.CanExecute(InventoryTransferDirection.FromOther))
-                {
-                    viewModel.TransferAllCommand.Execute(InventoryTransferDirection.FromOther);
-                }
-
-                return true;
-
-            case GamepadVirtualKeys.LeftTriggerRight:
-                if (viewModel.TargetedAction is null &&
-                    viewModel.TransferAllCommand.CanExecute(InventoryTransferDirection.ToOther))
-                {
-                    viewModel.TransferAllCommand.Execute(InventoryTransferDirection.ToOther);
-                }
-
-                return true;
-
-            case GamepadVirtualKeys.RightTriggerB:
-                if (viewModel.TargetedAction is null && viewModel.ExitStackCommand.CanExecute(null))
-                {
-                    viewModel.ExitStackCommand.Execute(null);
-                }
-
-                return true;
-
-            case GamepadVirtualKeys.RightTriggerA:
-                if (viewModel.TargetedAction is null &&
-                    !viewModel.HasStack &&
-                    viewModel.LeaderBlankslate.HireCommand.CanExecute(null))
-                {
-                    viewModel.LeaderBlankslate.HireCommand.Execute(null);
-                }
-
-                return true;
-
-            case GamepadVirtualKeys.RightTriggerX:
-                if (viewModel.TargetedAction is null && viewModel.UpgradeCommand.CanExecute(null))
-                {
-                    viewModel.UpgradeCommand.Execute(null);
-                }
-
-                return true;
-
-            case GamepadVirtualKeys.RightTriggerY:
-                if (viewModel.TargetedAction is null && viewModel.AutoFitCommand.CanExecute(null))
-                {
-                    viewModel.AutoFitCommand.Execute(null);
-                }
-
-                return true;
-
-            default:
-                return false;
+            RadialMenu.IsVisible = false;
+            return;
         }
-    }
 
-    private async Task ExecuteActiveUnitActionAsync(CityTabViewModel viewModel, CityTabViewModel.UnitActionType action)
-    {
-        UnitGridSlotReference? previousFocusedSlot = focusedUnitSlot;
-
-        if (await viewModel.TryExecuteActiveUnitActionAsync(action) &&
-            previousFocusedSlot is { } targetSlot &&
-            action is CityTabViewModel.UnitActionType.Heal or CityTabViewModel.UnitActionType.Resurrect)
-        {
-            Dispatcher.UIThread.Post(() => RefocusUnitSlot(targetSlot), DispatcherPriority.Loaded);
-        }
+        RadialMenu.Open(partyOptions, slot?.FaceKey, slot?.Details?.Name);
     }
 
     private void RefocusUnitSlot(UnitGridSlotReference slotReference)
@@ -275,7 +190,6 @@ internal sealed partial class CityTabView : UserControl
     {
         focusedUnitSlot = FindUnitSlotReference(e.Source);
         hoveredUnitSlot = null;
-        SyncActiveUnitSlot();
     }
 
     private void OnLostFocus(object? sender, FocusChangedEventArgs e)
@@ -287,7 +201,6 @@ internal sealed partial class CityTabView : UserControl
         }
 
         focusedUnitSlot = null;
-        SyncActiveUnitSlot();
     }
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
@@ -297,7 +210,6 @@ internal sealed partial class CityTabView : UserControl
         if (slot != hoveredUnitSlot)
         {
             hoveredUnitSlot = slot;
-            SyncActiveUnitSlot();
         }
     }
 
@@ -306,13 +218,7 @@ internal sealed partial class CityTabView : UserControl
         if (hoveredUnitSlot is not null)
         {
             hoveredUnitSlot = null;
-            SyncActiveUnitSlot();
         }
-    }
-
-    private void SyncActiveUnitSlot()
-    {
-        CurrentViewModel?.SetActiveUnitSlot(hoveredUnitSlot ?? focusedUnitSlot);
     }
 
     private static UnitGridSlotReference? FindUnitSlotReference(object? source)

@@ -11,6 +11,10 @@
   </UserControl.KeyBindings>
 
   <UserControl.Styles>
+    <Style Selector="local|LeaderBlankslateView Button[(local|GamepadScope.IsGamepadInput)=True]">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
     <Style Selector="local|PagedItemsControl.inventory">
       <Setter Property="MinWidth" Value="292" />
       <Setter Property="ItemsPanel">
@@ -69,15 +73,6 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="StackPanel.gamepad-chord-ready Button.pill.action.l2-action:not(:disabled) /template/ local|PlateChrome#PlateChrome">
-      <Setter Property="Glow" Value="{StaticResource PlateGlowBrush}" />
-      <Setter Property="GlowHalo" Value="{StaticResource PlateGlowHaloBrush}" />
-    </Style>
-    <Style Selector="StackPanel.gamepad-r2-ready Button.pill.action.r2-action:not(:disabled) /template/ local|PlateChrome#PlateChrome">
-      <Setter Property="Glow" Value="{StaticResource PlateGlowBrush}" />
-      <Setter Property="GlowHalo" Value="{StaticResource PlateGlowHaloBrush}" />
-    </Style>
-
     <Style Selector="Panel.ui-toggle">
       <Setter Property="Margin" Value="16,0,0,12" />
       <Setter Property="HorizontalAlignment" Value="Left" />
@@ -177,11 +172,7 @@
                 <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Height="34">
                   <local:OutlinedTextBlock Grid.Column="0" Text="{local:Text 'Party inventory'}" Classes="panel-title" />
                   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <local:GamepadHint Chord="LeftTrigger"
-                                       Button="DpadRight"
-                                       IconSize="18"
-                                       IsEnabled="{Binding #TransferToCityButton.IsEffectivelyEnabled}" />
-                    <Button x:Name="TransferToCityButton"
+                    <Button x:Name="TransferToCityButton" IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}"
                             Classes="icon-button transfer-all"
                             Command="{Binding $parent[local:CityTabView].((local:CityTabViewModel)DataContext).TransferAllCommand}"
                             CommandParameter="{x:Static local:InventoryTransferDirection.ToOther}"
@@ -204,17 +195,13 @@
               <Grid RowDefinitions="Auto,*" Margin="6,2" x:DataType="local:InventoryViewModel">
                 <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Height="34">
                   <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="TransferFromCityButton"
+                    <Button x:Name="TransferFromCityButton" IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}"
                             Classes="icon-button transfer-all"
                             Command="{Binding $parent[local:CityTabView].((local:CityTabViewModel)DataContext).TransferAllCommand}"
                             CommandParameter="{x:Static local:InventoryTransferDirection.FromOther}"
                             ToolTip.Tip="{local:Text 'Transfer all items'}">
                       <local:IconVisual Moniker="ChevronsLeft" />
                     </Button>
-                    <local:GamepadHint Chord="LeftTrigger"
-                                       Button="DpadLeft"
-                                       IconSize="18"
-                                       IsEnabled="{Binding #TransferFromCityButton.IsEffectivelyEnabled}" />
                   </StackPanel>
                   <local:OutlinedTextBlock Grid.Column="1" Text="{local:Text 'City inventory'}" Classes="panel-title" HorizontalAlignment="Right" />
                 </Grid>
@@ -266,9 +253,9 @@
             </Grid>
           </ContentControl>
 
-          <StackPanel x:Name="ActionButtonsPanel" Grid.Row="2" Classes="focus-group cached" Spacing="12">
+          <StackPanel Grid.Row="2" IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}" Classes="focus-group cached" Spacing="12">
             <local:PriceButton x:Name="UpgradeCityButton"
-                               Classes="pill action r2-action"
+                               Classes="pill action"
                                local:PlateChrome.TextureSeed="2"
                                Command="{Binding UpgradeCommand}"
                                Price="{Binding UpgradeCost}"
@@ -276,11 +263,10 @@
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Fortification" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{Binding UpgradeLabel}" />
-                <local:GamepadHint Grid.Column="2" Chord="RightTrigger" Button="X" />
               </Grid>
             </local:PriceButton>
             <Button x:Name="HealButton"
-                    Classes="pill action l2-action"
+                    Classes="pill action"
                     local:PlateChrome.TextureSeed="3"
                     IsEnabled="{Binding IsHealActionAvailable}"
                     Command="{Binding HealCommand}"
@@ -296,11 +282,10 @@
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Heal" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{local:Text 'Heal unit'}" />
-                <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="A" IsEnabled="{Binding CanHealActiveUnit}" />
               </Grid>
             </Button>
             <Button x:Name="ResurrectButton"
-                    Classes="pill action l2-action"
+                    Classes="pill action"
                     local:PlateChrome.TextureSeed="4"
                     IsEnabled="{Binding IsResurrectActionAvailable}"
                     Command="{Binding ResurrectCommand}"
@@ -316,46 +301,41 @@
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Resurrect" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{local:Text 'Resurrect unit'}" />
-                <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="B" IsEnabled="{Binding CanResurrectActiveUnit}" />
               </Grid>
             </Button>
             <Button x:Name="DismissButton"
-                    Classes="pill action l2-action"
+                    Classes="pill action"
                     local:PlateChrome.TextureSeed="5"
                     IsEnabled="{Binding IsDismissActionAvailable}"
                     Command="{Binding DismissCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Delete" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{local:Text 'Dismiss unit'}" />
-                <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="X" IsEnabled="{Binding CanDismissActiveUnit}" />
               </Grid>
             </Button>
             <Button x:Name="LockTypeButton"
-                    Classes="pill action l2-action"
+                    Classes="pill action"
                     local:PlateChrome.TextureSeed="6"
                     IsEnabled="{Binding IsLockTypeActionAvailable}"
                     Command="{Binding LockTypeCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Locked" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{local:Text 'Lock unit type'}" />
-                <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="Y" IsEnabled="{Binding CanLockTypeActiveUnit}" />
               </Grid>
             </Button>
 
             <local:OrnamentDivider Classes="section" />
 
-            <Button x:Name="AutoFitButton" Classes="pill action r2-action" local:PlateChrome.TextureSeed="7" Command="{Binding AutoFitCommand}">
+            <Button x:Name="AutoFitButton" Classes="pill action" local:PlateChrome.TextureSeed="7" Command="{Binding AutoFitCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Transform" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{local:Text 'Auto-fit party'}" />
-                <local:GamepadHint Grid.Column="2" Chord="RightTrigger" Button="Y" />
               </Grid>
             </Button>
-            <Button x:Name="ExitStackButton" Classes="pill action r2-action" local:PlateChrome.TextureSeed="8" Command="{Binding ExitStackCommand}">
+            <Button x:Name="ExitStackButton" Classes="pill action" local:PlateChrome.TextureSeed="8" Command="{Binding ExitStackCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <local:IconVisual Grid.Column="0" Moniker="Exit" Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Grid.Column="1" Text="{local:Text 'Exit city'}" />
-                <local:GamepadHint Grid.Column="2" Chord="RightTrigger" Button="B" />
               </Grid>
             </Button>
           </StackPanel>
@@ -387,6 +367,8 @@
         </DockPanel>
       </Border>
     </Panel>
+    <local:RadialMenu x:Name="RadialMenu" IsVisible="False"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
   </Grid>
 
 </UserControl>

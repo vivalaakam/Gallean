@@ -19,8 +19,6 @@ internal sealed partial class CityTabViewModel
 
     private readonly WorldFortificationId fortificationId;
     private readonly UnitGridSelectionViewModel unitSelection;
-    private UnitGridSlotReference? activeUnitSlot;
-    private bool isLeftTriggerHeld;
     private WorldFortification? fortification;
     private WorldStack? visitingStack;
     private WorldGetCityInfoCommand.Result cityInfo = new(Growth: null, HealError: null, ArmorBonus: 0, Regeneration: 0);
@@ -116,21 +114,6 @@ internal sealed partial class CityTabViewModel
     public partial bool IsUiVisible { get; private set; } = true;
 
     [ObservableProperty]
-    public partial bool HasActiveUnit { get; private set; }
-
-    [ObservableProperty]
-    public partial bool CanHealActiveUnit { get; private set; }
-
-    [ObservableProperty]
-    public partial bool CanResurrectActiveUnit { get; private set; }
-
-    [ObservableProperty]
-    public partial bool CanDismissActiveUnit { get; private set; }
-
-    [ObservableProperty]
-    public partial bool CanLockTypeActiveUnit { get; private set; }
-
-    [ObservableProperty]
     public partial bool IsHealActionAvailable { get; private set; }
 
     [ObservableProperty]
@@ -142,32 +125,16 @@ internal sealed partial class CityTabViewModel
     [ObservableProperty]
     public partial bool IsLockTypeActionAvailable { get; private set; }
 
-    internal void SetActiveUnitSlot(UnitGridSlotReference? slot)
+    internal bool CanExecuteUnitMenuAction(UnitActionType type, UnitGridSlotReference target, WorldUnitId unitId)
     {
-        if (activeUnitSlot != slot)
-        {
-            activeUnitSlot = slot;
-            UpdateActiveUnitActions();
-        }
+        return TargetedAction is null &&
+               FindUnit(target)?.Id == unitId &&
+               CanExecuteActionOnSlot(type, target);
     }
 
-    internal void SetLeftTriggerHeld(bool held)
+    internal async Task<bool> TryExecuteUnitMenuActionAsync(UnitActionType type, UnitGridSlotReference target, WorldUnitId unitId)
     {
-        if (isLeftTriggerHeld != held)
-        {
-            isLeftTriggerHeld = held;
-            UpdateActiveUnitActions();
-        }
-    }
-
-    internal async Task<bool> TryExecuteActiveUnitActionAsync(UnitActionType type)
-    {
-        if (TargetedAction is not null || activeUnitSlot is not { } target)
-        {
-            return false;
-        }
-
-        if (!CanExecuteActionOnSlot(type, target))
+        if (!CanExecuteUnitMenuAction(type, target, unitId))
         {
             return false;
         }
@@ -1263,7 +1230,7 @@ internal sealed partial class CityTabViewModel
 
         UpdateSpellDropZone(dragged);
         UpdateDismissDropZone(dragged);
-        UpdateActiveUnitActions();
+        UpdateUnitActionAvailability();
     }
 
     private bool CanExecuteActionOnSlot(UnitActionType type, UnitGridSlotReference slot)
@@ -1282,30 +1249,12 @@ internal sealed partial class CityTabViewModel
         return GetActionError(type, cityInfo) is null && HasActionTarget(type);
     }
 
-    private void UpdateActiveUnitActions()
+    private void UpdateUnitActionAvailability()
     {
-        if (activeUnitSlot is { } slot && FindUnit(slot) is not null)
-        {
-            HasActiveUnit = true;
-            CanHealActiveUnit = CanExecuteActionOnSlot(UnitActionType.Heal, slot);
-            CanResurrectActiveUnit = CanExecuteActionOnSlot(UnitActionType.Resurrect, slot);
-            CanDismissActiveUnit = CanExecuteActionOnSlot(UnitActionType.Dismiss, slot);
-            CanLockTypeActiveUnit = CanExecuteActionOnSlot(UnitActionType.LockType, slot);
-        }
-        else
-        {
-            HasActiveUnit = false;
-            CanHealActiveUnit = false;
-            CanResurrectActiveUnit = false;
-            CanDismissActiveUnit = false;
-            CanLockTypeActiveUnit = false;
-        }
-
-        bool useActiveUnit = HasActiveUnit && isLeftTriggerHeld;
-        IsHealActionAvailable = useActiveUnit ? CanHealActiveUnit : CanExecuteActionAnywhere(UnitActionType.Heal);
-        IsResurrectActionAvailable = useActiveUnit ? CanResurrectActiveUnit : CanExecuteActionAnywhere(UnitActionType.Resurrect);
-        IsDismissActionAvailable = useActiveUnit ? CanDismissActiveUnit : CanExecuteActionAnywhere(UnitActionType.Dismiss);
-        IsLockTypeActionAvailable = useActiveUnit ? CanLockTypeActiveUnit : CanExecuteActionAnywhere(UnitActionType.LockType);
+        IsHealActionAvailable = CanExecuteActionAnywhere(UnitActionType.Heal);
+        IsResurrectActionAvailable = CanExecuteActionAnywhere(UnitActionType.Resurrect);
+        IsDismissActionAvailable = CanExecuteActionAnywhere(UnitActionType.Dismiss);
+        IsLockTypeActionAvailable = CanExecuteActionAnywhere(UnitActionType.LockType);
     }
 
     private async Task UseSpellItemAsync(InventorySlotReference sourceSlot)
