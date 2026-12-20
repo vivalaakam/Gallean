@@ -79,14 +79,6 @@
         <Style Selector="ItemsControl#ScreenHost.hints local|HotkeyHint[(local|ScreenPanel.IsTopmost)=True] /template/ Panel#PART_Hint">
           <Setter Property="IsVisible" Value="True" />
         </Style>
-        <Style Selector="ItemsControl#ScreenHost > ContentPresenter.backdrop">
-          <Setter Property="Effect">
-            <BlurEffect Radius="30" />
-          </Setter>
-          <Setter Property="CacheMode">
-            <local:BitmapCacheTemplate />
-          </Setter>
-        </Style>
       </ItemsControl.Styles>
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
