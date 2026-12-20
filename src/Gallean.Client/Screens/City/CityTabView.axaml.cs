@@ -14,6 +14,7 @@ internal sealed partial class CityTabView : UserControl
     private UnitGridSlotReference? focusedUnitSlot;
     private UnitGridSlotReference? hoveredUnitSlot;
     private CityTabViewModel? subscribedViewModel;
+    private AbstractGameScreenViewModel? pendingPurchase;
 
     public CityTabView()
     {
@@ -43,13 +44,19 @@ internal sealed partial class CityTabView : UserControl
         if (subscribedViewModel is not null)
         {
             subscribedViewModel.FocusSlotRequested -= OnFocusSlotRequested;
+            subscribedViewModel.LeaderHireRequested -= OnLeaderHireRequested;
+            subscribedViewModel.UnitPurchaseRequested -= OnUnitPurchaseRequested;
             subscribedViewModel = null;
         }
+
+        ReleasePendingPurchase();
 
         if (CurrentViewModel is { } viewModel)
         {
             subscribedViewModel = viewModel;
             viewModel.FocusSlotRequested += OnFocusSlotRequested;
+            viewModel.LeaderHireRequested += OnLeaderHireRequested;
+            viewModel.UnitPurchaseRequested += OnUnitPurchaseRequested;
 
             if (this.IsAttachedToVisualTree())
             {
@@ -89,9 +96,25 @@ internal sealed partial class CityTabView : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         RadialMenu.IsVisible = false;
+        ReleasePendingPurchase();
 
         focusedUnitSlot = null;
         hoveredUnitSlot = null;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+
+        if (e.Handled || e.Key != GamepadVirtualKeys.Square ||
+            CurrentViewModel is not { IsSelected: true, HasStack: false, TargetedAction: null } viewModel ||
+            !ReferenceEquals(viewModel.Screen.Game.TopScreen, viewModel.Screen))
+        {
+            return;
+        }
+
+        viewModel.LeaderBlankslate.HireCommand.Execute(null);
+        e.Handled = true;
     }
 
     private void OnFocusSlotRequested(UnitGridSlotReference targetSlot)
@@ -103,6 +126,8 @@ internal sealed partial class CityTabView : UserControl
 
     internal void OpenRadialMenu(bool forParty)
     {
+        ReleasePendingPurchase();
+
         if (CurrentViewModel is not { IsSelected: true, TargetedAction: null } viewModel)
         {
             return;
@@ -164,6 +189,73 @@ internal sealed partial class CityTabView : UserControl
         }
 
         RadialMenu.Open(partyOptions, slot?.FaceKey, slot?.Details?.Name);
+    }
+
+    private void OnLeaderHireRequested(LeaderPurchaseViewModel purchase)
+    {
+        ShowPurchaseWheel(purchase, purchase.Options.Select(item => OfferOption(purchase, item.Name, item.Description, item.Status, item.PortraitKey, item.PurchaseCommand)).ToArray());
+    }
+
+    private void OnUnitPurchaseRequested(UnitPurchaseViewModel purchase)
+    {
+        ShowPurchaseWheel(purchase, purchase.Options.Select(item => OfferOption(purchase, item.Name, item.Description, item.Status, item.PortraitKey, item.PurchaseCommand)).ToArray());
+    }
+
+    private void ShowPurchaseWheel(AbstractGameScreenViewModel purchase, IReadOnlyList<RadialOption> menuOptions)
+    {
+        ReleasePendingPurchase();
+
+        if (menuOptions.Count == 0)
+        {
+            purchase.Dispose();
+            RadialMenu.IsVisible = false;
+            return;
+        }
+
+        pendingPurchase = purchase;
+        RadialMenu.Open(menuOptions);
+    }
+
+    private RadialOption OfferOption(
+        AbstractGameScreenViewModel owner,
+        string name,
+        string description,
+        OfferStatusViewModel status,
+        AssetSpriteKey sprite,
+        IAsyncRelayCommand purchase)
+    {
+        string? note = status.UnavailableReason;
+        if (status.Price?.IsUnaffordable == true)
+        {
+            string funds = TextKey.For("Not enough resources").Translation;
+            note = string.IsNullOrEmpty(note) ? funds : note + "\n" + funds;
+        }
+
+        AsyncRelayCommand command = new(
+            async () =>
+            {
+                await purchase.ExecuteAsync(null);
+                if (ReferenceEquals(pendingPurchase, owner))
+                {
+                    ReleasePendingPurchase();
+                }
+            },
+            () => purchase.CanExecute(null));
+
+        return new RadialOption(
+            IconMoniker.Stack,
+            name,
+            command,
+            Sprite: sprite,
+            Description: description,
+            Price: status.Price,
+            Note: note);
+    }
+
+    private void ReleasePendingPurchase()
+    {
+        pendingPurchase?.Dispose();
+        pendingPurchase = null;
     }
 
     private void RefocusUnitSlot(UnitGridSlotReference slotReference)

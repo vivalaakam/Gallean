@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
@@ -7,13 +9,24 @@ using System.Windows.Input;
 
 namespace Gallean.Client;
 
-internal sealed record RadialOption(IconMoniker Icon, string Label, ICommand Command, object? Parameter = null);
+internal sealed record RadialOption(
+    IconMoniker Icon,
+    string Label,
+    ICommand Command,
+    object? Parameter = null,
+    AssetSpriteKey? Sprite = null,
+    string? Description = null,
+    OfferPriceViewModel? Price = null,
+    string? Note = null);
 
-internal sealed class RadialMenu : StackPanel
+internal sealed class RadialMenu : Panel
 {
-    private const double OuterRadius = 108;
-    private const double MapInnerRadius = 37;
-    private const double HeroInnerRadius = 60;
+    private const double OuterRadius = 150;
+    private const double InnerRadius = 82;
+    private const double GlyphSize = 48;
+    private const double WheelSize = OuterRadius * 2;
+    private const double CaptionGap = 10;
+    private const double CaptionMaxWidth = 420;
     private const double FirstAngle = -Math.PI / 2;
 
     private static readonly IBrush RestingFill = new ImmutableSolidColorBrush(Color.Parse("#F21F1A17"));
@@ -21,15 +34,46 @@ internal sealed class RadialMenu : StackPanel
     private static readonly ImmutableSolidColorBrush Rim = new ImmutableSolidColorBrush(Color.Parse("#BA9B69"));
     private static readonly IBrush IconColor = new ImmutableSolidColorBrush(Color.Parse("#FFF0D0"));
 
-    private readonly TextBlock title = new() { Foreground = IconColor, FontSize = 18 };
+    private readonly TextBlock title = new()
+    {
+        Foreground = IconColor,
+        FontSize = 18,
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        MaxWidth = CaptionMaxWidth
+    };
+    private readonly TextBlock description = new()
+    {
+        Foreground = IconColor,
+        FontSize = 15,
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        MaxWidth = CaptionMaxWidth
+    };
+    private readonly OfferPriceView price = new()
+    {
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+        FontSize = 16
+    };
+    private readonly TextBlock note = new()
+    {
+        Foreground = new ImmutableSolidColorBrush(Color.FromRgb(232, 112, 92)),
+        FontSize = 15,
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        MaxWidth = CaptionMaxWidth
+    };
+    private readonly Border titlePlate;
+    private readonly Border detail;
     private static readonly ImmutablePen BorderPen = new(Rim, 1.5);
     private IReadOnlyList<RadialOption> options = [];
     private StreamGeometry[] sectors = [];
     private AssetSpriteKey? portraitKey;
     private readonly Canvas wheel = new()
     {
-        Width = OuterRadius * 2,
-        Height = OuterRadius * 2,
+        Width = WheelSize,
+        Height = WheelSize,
+        Background = Brushes.Transparent,
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
     };
     private readonly WheelSurface surface;
@@ -37,9 +81,9 @@ internal sealed class RadialMenu : StackPanel
 
     public RadialMenu()
     {
-        IsHitTestVisible = false;
-        Spacing = 10;
-        Children.Add(new Border
+        ClipToBounds = false;
+        wheel.AddHandler(PointerPressedEvent, OnWheelPressed, RoutingStrategies.Bubble);
+        titlePlate = new Border
         {
             Background = RestingFill,
             BorderBrush = Rim,
@@ -48,12 +92,30 @@ internal sealed class RadialMenu : StackPanel
             Padding = new Thickness(12, 5),
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
             Child = title
-        });
+        };
+        Children.Add(titlePlate);
 
         surface = new WheelSurface(this) { Width = wheel.Width, Height = wheel.Height };
         wheel.Children.Add(surface);
 
         Children.Add(wheel);
+        detail = new Border
+        {
+            Background = RestingFill,
+            BorderBrush = Rim,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(12, 8),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            IsVisible = false,
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                Children = { description, price, note }
+            }
+        };
+        Children.Add(detail);
     }
 
     private void DrawWheel(DrawingContext context)
@@ -65,15 +127,27 @@ internal sealed class RadialMenu : StackPanel
 
         if (portraitKey is not null)
         {
-            context.DrawEllipse(RestingFill, BorderPen, new Point(OuterRadius, OuterRadius), HeroInnerRadius, HeroInnerRadius);
+            context.DrawEllipse(RestingFill, BorderPen, new Point(OuterRadius, OuterRadius), InnerRadius, InnerRadius);
         }
     }
+
+    internal int OptionCount => options.Count;
 
     public void Open(IReadOnlyList<RadialOption> menuOptions, AssetSpriteKey? portrait = null, string? name = null)
     {
         options = menuOptions;
         portraitKey = portrait;
-        double innerRadius = portraitKey is null ? MapInnerRadius : HeroInnerRadius;
+
+        if (options.Count == 0)
+        {
+            sectors = [];
+            wheel.Children.Clear();
+            wheel.Children.Add(surface);
+            detail.IsVisible = false;
+            IsVisible = false;
+            return;
+        }
+
         double sectorAngle = Math.Tau / options.Count;
         sectors = new StreamGeometry[options.Count];
         wheel.Children.Clear();
@@ -83,24 +157,39 @@ internal sealed class RadialMenu : StackPanel
         {
             RadialOption option = options[i];
             double angle = FirstAngle + i * sectorAngle;
-            sectors[i] = CreateSector(angle, sectorAngle, innerRadius);
-            IconVisual icon = new()
-            {
-                Moniker = option.Icon,
-                Width = 32,
-                Height = 32,
-                Foreground = IconColor,
-                Opacity = option.Command.CanExecute(option.Parameter) ? 1 : 0.45
-            };
-            Point point = OnCircle((innerRadius + OuterRadius) / 2, angle);
-            Canvas.SetLeft(icon, point.X - icon.Width / 2);
-            Canvas.SetTop(icon, point.Y - icon.Height / 2);
-            wheel.Children.Add(icon);
+            sectors[i] = CreateSector(angle, sectorAngle, InnerRadius);
+            bool enabled = option.Command.CanExecute(option.Parameter);
+            Control glyph = option.Sprite is { } sprite
+                ? new EllipseClipDecorator
+                {
+                    Width = GlyphSize,
+                    Height = GlyphSize,
+                    Opacity = enabled ? 1 : 0.45,
+                    Child = new SpriteVisual
+                    {
+                        SpriteKey = sprite,
+                        Stretch = Stretch.UniformToFill,
+                        Width = GlyphSize,
+                        Height = GlyphSize
+                    }
+                }
+                : new IconVisual
+                {
+                    Moniker = option.Icon,
+                    Width = GlyphSize,
+                    Height = GlyphSize,
+                    Foreground = IconColor,
+                    Opacity = enabled ? 1 : 0.45
+                };
+            Point point = OnCircle((InnerRadius + OuterRadius) / 2, angle);
+            Canvas.SetLeft(glyph, point.X - glyph.Width / 2);
+            Canvas.SetTop(glyph, point.Y - glyph.Height / 2);
+            wheel.Children.Add(glyph);
         }
 
         if (portraitKey is not null)
         {
-            double diameter = 2 * (HeroInnerRadius - 1);
+            double diameter = InnerRadius * 2;
             EllipseClipDecorator plate = new()
             {
                 Width = diameter,
@@ -109,7 +198,13 @@ internal sealed class RadialMenu : StackPanel
                 {
                     Children =
                     {
-                        new SpriteVisual { SpriteKey = portraitKey, Stretch = Stretch.UniformToFill },
+                        new SpriteVisual
+                        {
+                            SpriteKey = portraitKey,
+                            Stretch = Stretch.UniformToFill,
+                            Width = diameter,
+                            Height = diameter
+                        },
                         new Border
                         {
                             Background = RestingFill,
@@ -118,7 +213,7 @@ internal sealed class RadialMenu : StackPanel
                             Margin = new Thickness(0, 0, 0, 12),
                             HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Bottom,
-                            MaxWidth = 82,
+                            MaxWidth = diameter - 24,
                             Child = new TextBlock
                             {
                                 Text = name,
@@ -140,9 +235,28 @@ internal sealed class RadialMenu : StackPanel
         IsVisible = true;
     }
 
+    private void OnWheelPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsVisible || options.Count == 0 || !e.GetCurrentPoint(wheel).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        Point point = e.GetPosition(wheel);
+        int index = ResolveSector(new Vector(point.X - OuterRadius, point.Y - OuterRadius), options.Count);
+        if (index < 0)
+        {
+            return;
+        }
+
+        Select(index);
+        Confirm();
+        e.Handled = true;
+    }
+
     public void Confirm()
     {
-        if (!IsVisible)
+        if (!IsVisible || options.Count == 0)
         {
             return;
         }
@@ -186,8 +300,40 @@ internal sealed class RadialMenu : StackPanel
     private void Select(int index)
     {
         selectedIndex = index;
-        title.Text = options[index].Label;
+        RadialOption option = options[index];
+        title.Text = option.Label;
+        description.Text = option.Description;
+        description.IsVisible = !string.IsNullOrWhiteSpace(option.Description);
+        price.DataContext = option.Price;
+        price.IsVisible = option.Price is not null;
+        note.Text = option.Note;
+        note.IsVisible = !string.IsNullOrWhiteSpace(option.Note);
+        detail.IsVisible = description.IsVisible || price.IsVisible || note.IsVisible;
         surface.InvalidateVisual();
+        InvalidateMeasure();
+        InvalidateArrange();
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        Size caption = new(CaptionMaxWidth, double.PositiveInfinity);
+        titlePlate.Measure(caption);
+        detail.Measure(caption);
+        wheel.Measure(new Size(WheelSize, WheelSize));
+        return new Size(WheelSize, WheelSize);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        wheel.Arrange(new Rect(0, 0, WheelSize, WheelSize));
+        ArrangeCaption(titlePlate, -CaptionGap - titlePlate.DesiredSize.Height);
+        ArrangeCaption(detail, WheelSize + CaptionGap);
+        return new Size(WheelSize, WheelSize);
+    }
+
+    private static void ArrangeCaption(Control caption, double top)
+    {
+        caption.Arrange(new Rect((WheelSize - caption.DesiredSize.Width) / 2, top, caption.DesiredSize.Width, caption.DesiredSize.Height));
     }
 
     private static StreamGeometry CreateSector(double angle, double sectorAngle, double innerRadius)

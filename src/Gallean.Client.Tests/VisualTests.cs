@@ -5225,7 +5225,11 @@ public sealed class VisualTests
         gameViewModel.OpenScreen(city);
 
         UnitGridSlotViewModel emptySlot = city.GarrisonGrid.Slots.First(slot => !slot.HasUnit && slot.IsVisible);
-        await emptySlot.SelectCommand.ExecuteAsync(null);
+        gameViewModel.OpenScreen(new UnitPurchaseViewModel(
+            gameModel,
+            gameViewModel,
+            new WorldFortificationId("S107FT0000"),
+            emptySlot.Position));
 
         Assert.That(gameViewModel.TopScreen, Is.InstanceOf<UnitPurchaseViewModel>());
 
@@ -5266,7 +5270,7 @@ public sealed class VisualTests
 
         Assert.That(city.HasStack, Is.False);
 
-        city.LeaderBlankslate.HireCommand.Execute(null);
+        gameViewModel.OpenScreen(new LeaderPurchaseViewModel(gameModel, gameViewModel, capital.Id));
 
         Assert.That(gameViewModel.TopScreen, Is.InstanceOf<LeaderPurchaseViewModel>());
 

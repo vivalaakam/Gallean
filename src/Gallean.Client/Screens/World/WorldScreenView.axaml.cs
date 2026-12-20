@@ -66,7 +66,7 @@ internal sealed partial class WorldScreenView : UserControl
                 }
             }
 
-            RadialMenu.Open(options, hero.PortraitKey, hero.LeaderName);
+            RadialMenu.Open(options, hero.AvatarKey, hero.LeaderName);
             return;
         }
 

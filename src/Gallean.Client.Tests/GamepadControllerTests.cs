@@ -1794,7 +1794,7 @@ public sealed class GamepadControllerTests
             Inventory = new WorldInventory([stackItem])
         };
 
-        (GameSession session, _) = new TestWorldEngineBuilder()
+        TestWorldEngineBuilder builder = new TestWorldEngineBuilder()
             .WithMap(map)
             .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
             .WithPlayer(player)
@@ -1803,8 +1803,15 @@ public sealed class GamepadControllerTests
             .WithDefinition(potionDef)
             .WithCapital(capital)
             .WithStack(stack)
-            .WithSubrace(TestHelpers.NeutralSubrace)
-            .BuildSession();
+            .WithSubrace(TestHelpers.NeutralSubrace);
+        foreach (WorldRaceDefinition race in TestGameDefinitionProvider.CreateDefaultRaces())
+        {
+            builder = builder.WithRace(race.Race == WorldRace.Human
+                ? race with { Leaders = [leaderDef.Id], MaleLeaderNameCount = 1, FemaleLeaderNameCount = 1 }
+                : race);
+        }
+
+        (GameSession session, _) = builder.BuildSession();
 
         session.World.DispatchCommand(new WorldStartGameCommand());
         GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
@@ -1849,10 +1856,26 @@ public sealed class GamepadControllerTests
             "CityTabView did not reattach.");
         CityTabView emptyCity = window.GetTopScreenRoot()!.GetVisualDescendants().OfType<CityTabView>().First();
 
+        Button hireButton = emptyCity.GetVisualDescendants().OfType<Button>()
+            .First(button => button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Hire leader"));
+        Assert.That(hireButton.IsEffectivelyVisible, Is.True);
+
+        await TapAsync(reader, Snapshot(x: true));
+        await WaitUntilAsync(
+            () => emptyCity.ActionWheel.IsVisible && emptyCity.ActionWheel.OptionCount == 1,
+            "Square did not open the leader hire wheel.");
+        await TapAsync(reader, Snapshot(b: true));
+        await WaitUntilAsync(() => !emptyCity.ActionWheel.IsVisible, "B did not close the leader hire wheel.");
+
         await SelectCityWheelOptionAsync(emptyCity, reader, forParty: false, index: 1, count: 2);
         await TapAsync(reader, Snapshot(a: true));
-        await WaitUntilAsync(() => gameViewModel.TopScreen is LeaderPurchaseViewModel,
-            "L2 wheel did not open leader hire when no leader is in the city.");
+        await WaitUntilAsync(
+            () => emptyCity.ActionWheel.IsVisible && emptyCity.ActionWheel.OptionCount == 1,
+            "L2 wheel did not open the leader hire wheel.");
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Stacks.Values.Any(hired => hired.Position == capital.Entrance),
+            "Leader hire wheel did not hire a leader.");
     }
 
     [AvaloniaTest]
@@ -2195,9 +2218,10 @@ public sealed class GamepadControllerTests
         UnitGridSlotViewModel emptySlot = cityTab.GarrisonGrid.Slots.First(s => s.Position == GridPosition.BackBottom);
         await ((IUnitGridSelectionProvider)cityTab).InvokeEmptySlotAsync(emptySlot.Reference);
 
-        await WaitUntilAsync(() => gameViewModel.TopScreen is UnitPurchaseViewModel, "UnitPurchaseViewModel did not open.");
-        UnitPurchaseViewModel purchaseVm = (UnitPurchaseViewModel)gameViewModel.TopScreen!;
-        await purchaseVm.PurchaseAsync(purchaseVm.Options[0]);
+        await WaitUntilAsync(
+            () => cityView.ActionWheel.IsVisible && cityView.ActionWheel.OptionCount == 1,
+            "Empty garrison slot did not open the unit hire wheel.");
+        await TapAsync(reader, Snapshot(a: true));
 
         await WaitUntilAsync(
             () => gameViewModel.TopScreen == management &&
@@ -2246,7 +2270,7 @@ public sealed class GamepadControllerTests
         WorldStackItemViewModel hero = world.StackItems.First(i => i.StackId == alphaId);
         RadialMenu menu = worldView.FindControl<RadialMenu>("RadialMenu")!;
         await OpenHeroRadialMenuAsync(Snapshot());
-        Assert.That(menu.GetVisualDescendants().OfType<SpriteVisual>().Any(sprite => sprite.SpriteKey == hero.PortraitKey), Is.True);
+        Assert.That(menu.GetVisualDescendants().OfType<SpriteVisual>().Any(sprite => sprite.SpriteKey == hero.AvatarKey), Is.True);
         Assert.That(menu.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == hero.LeaderName), Is.True);
 
         await TapAsync(reader, Snapshot(b: true));

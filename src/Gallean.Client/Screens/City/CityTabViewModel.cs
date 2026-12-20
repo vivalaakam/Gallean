@@ -37,7 +37,7 @@ internal sealed partial class CityTabViewModel
         InventoryTransfer = new InventoryTransferViewModel(gameModel, this, this);
         DragDrop = new DragDropViewModel(gameModel, this);
         DropZones = [SpellDropZone, DismissDropZone];
-        LeaderBlankslate = new LeaderBlankslateViewModel(gameModel, gameViewModel, fortificationId, RequestFocusLeader);
+        LeaderBlankslate = new LeaderBlankslateViewModel(gameModel, gameViewModel, fortificationId, RequestFocusLeader, RequestLeaderHire);
 
         RefreshView();
 
@@ -49,6 +49,10 @@ internal sealed partial class CityTabViewModel
     }
 
     public event Action<UnitGridSlotReference>? FocusSlotRequested;
+
+    internal event Action<LeaderPurchaseViewModel>? LeaderHireRequested;
+
+    internal event Action<UnitPurchaseViewModel>? UnitPurchaseRequested;
 
     public override string TabHeader => Tr("City");
 
@@ -313,12 +317,33 @@ internal sealed partial class CityTabViewModel
         else if (GetGridType(target.Grid) == CityUnitGridType.Garrison && fortification is not null)
         {
             GridPosition purchasePosition = target.Position;
-            Game.OpenScreen(new UnitPurchaseViewModel(
+            UnitPurchaseViewModel purchase = new(
                 GameModel,
                 Game,
                 fortificationId,
                 purchasePosition,
-                () => RequestFocusGarrisonUnitAt(purchasePosition)));
+                () => RequestFocusGarrisonUnitAt(purchasePosition));
+            if (UnitPurchaseRequested is { } requested)
+            {
+                requested(purchase);
+            }
+            else
+            {
+                Game.OpenScreen(purchase);
+            }
+        }
+    }
+
+    private void RequestLeaderHire()
+    {
+        LeaderPurchaseViewModel purchase = new(GameModel, Game, fortificationId, RequestFocusLeader);
+        if (LeaderHireRequested is { } requested)
+        {
+            requested(purchase);
+        }
+        else
+        {
+            Game.OpenScreen(purchase);
         }
     }
 

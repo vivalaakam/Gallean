@@ -11,10 +11,6 @@
   </UserControl.KeyBindings>
 
   <UserControl.Styles>
-    <Style Selector="local|LeaderBlankslateView Button[(local|GamepadScope.IsGamepadInput)=True]">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-
     <Style Selector="local|PagedItemsControl.inventory">
       <Setter Property="MinWidth" Value="292" />
       <Setter Property="ItemsPanel">

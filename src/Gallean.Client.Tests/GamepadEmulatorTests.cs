@@ -1,6 +1,9 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using NUnit.Framework;
+using System.Windows.Input;
 
 namespace Gallean.Client.Tests;
 
@@ -202,6 +205,64 @@ public sealed class GamepadEmulatorTests
 
         Assert.That(vector.X, Is.GreaterThan(0.0));
         Assert.That(vector.X, Is.LessThan(0.5));
+    }
+
+    [AvaloniaTest]
+    public void RadialMenu_LongCaption_KeepsTheWheelStill()
+    {
+        StubCommand command = new();
+        RadialMenu menu = new();
+        menu.Open(
+        [
+            new RadialOption(IconMoniker.Stack, "Heal", command),
+            new RadialOption(
+                IconMoniker.Stack,
+                "A very long hire name that wraps " + new string('N', 180),
+                command,
+                Description: new string('D', 600),
+                Note: new string('R', 240))
+        ]);
+
+        Layout(menu);
+        Canvas wheel = menu.Children.OfType<Canvas>().Single();
+        Rect wheelBounds = wheel.Bounds;
+        Size size = menu.DesiredSize;
+
+        menu.UpdateSelection(new GamepadSnapshot(false, false, false, false, false, true, false, false, 0, 0));
+        Layout(menu);
+
+        Assert.That(menu.DesiredSize, Is.EqualTo(new Size(300, 300)));
+        Assert.That(menu.DesiredSize, Is.EqualTo(size));
+        Assert.That(wheel.Bounds, Is.EqualTo(wheelBounds));
+        Assert.That(wheel.Bounds, Is.EqualTo(new Rect(0, 0, 300, 300)));
+
+        Border title = menu.Children.OfType<Border>().First();
+        Border detail = menu.Children.OfType<Border>().Last();
+        Assert.That(detail.IsVisible, Is.True);
+        Assert.That(title.Bounds.Bottom, Is.LessThanOrEqualTo(wheel.Bounds.Top));
+        Assert.That(detail.Bounds.Y, Is.GreaterThanOrEqualTo(wheel.Bounds.Bottom));
+        Assert.That(detail.Bounds.Height, Is.GreaterThan(title.Bounds.Height));
+    }
+
+    private static void Layout(RadialMenu menu)
+    {
+        menu.Measure(new Size(1280, 800));
+        menu.Arrange(new Rect(menu.DesiredSize));
+    }
+
+    private sealed class StubCommand : ICommand
+    {
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public bool CanExecute(object? parameter) => true;
+
+        public void Execute(object? parameter)
+        {
+        }
     }
 }
 
