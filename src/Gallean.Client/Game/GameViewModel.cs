@@ -26,6 +26,8 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
     private readonly TaskScheduler scheduler;
     private readonly ScreenStack screens;
     private GameModel? activeGame;
+    private WorldScreenViewModel? aiTurnWorld;
+    private Task? aiTurns;
     private WorldState? savedState;
 
     public GameViewModel(
@@ -131,7 +133,8 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
                     Settings.ConfirmEndTurn,
                     Settings.NintendoGamepadLayout,
                     Settings.CursorSpeedPercent,
-                    Settings.CycleAllStacks));
+                    Settings.CycleAllStacks,
+                    Settings.ShowTurnIncome));
             }
         }
     }
@@ -239,7 +242,19 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task ExecuteAiTurnsAsync(WorldScreenViewModel worldScreen)
+    public Task ExecuteAiTurnsAsync(WorldScreenViewModel worldScreen)
+    {
+        if (ReferenceEquals(aiTurnWorld, worldScreen) && aiTurns is { IsCompleted: false })
+        {
+            return aiTurns;
+        }
+
+        aiTurnWorld = worldScreen;
+        aiTurns = ExecuteAiTurnsCoreAsync(worldScreen);
+        return aiTurns;
+    }
+
+    private async Task ExecuteAiTurnsCoreAsync(WorldScreenViewModel worldScreen)
     {
         GameModel gameModel = worldScreen.GameModel;
 
@@ -247,17 +262,57 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
         {
             GameSnapshot snapshot = gameModel.Snapshot;
 
-            if (snapshot.IsGameEnded || snapshot.IsViewPlayerTurn)
+            if (snapshot.IsGameEnded || (snapshot.IsViewPlayerTurn && !snapshot.ViewPlayerIsExternal))
             {
                 break;
             }
 
-            await gameModel.ExecuteAiActionAsync();
+            if (snapshot.ViewPlayerIsExternal)
+            {
+                await worldScreen.WaitForPresentedEventsAsync();
+                snapshot = gameModel.Snapshot;
+
+                if (!ReferenceEquals(RootScreen, worldScreen) ||
+                    snapshot.IsGameEnded ||
+                    (snapshot.IsViewPlayerTurn && !snapshot.ViewPlayerIsExternal))
+                {
+                    break;
+                }
+            }
+
+            WorldPlayerId currentPlayerId = snapshot.WorldState.TurnInfo.CurrentPlayerId;
+
+            try
+            {
+                if (gameModel.IsExternal(currentPlayerId))
+                {
+                    if (!await gameModel.ExecuteExternalWorldActionAsync())
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    await gameModel.ExecuteAiActionAsync();
+                }
+            }
+            catch (ExternalPlayerException ex)
+            {
+                gameModel.ReleaseExternal(currentPlayerId);
+                gameModel.Log.Error("External AI failed.", ex);
+                ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
+
+                if (currentPlayerId == snapshot.ViewPlayerId)
+                {
+                    break;
+                }
+            }
+
             await WaitForBattleAsync(gameModel);
         }
     }
 
-    private static async Task WaitForBattleAsync(GameModel gameModel)
+    internal static async Task WaitForBattleAsync(GameModel gameModel, CancellationToken cancellationToken = default)
     {
         TaskCompletionSource completionSource = new();
 
@@ -266,7 +321,7 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
         {
             if (gameModel.Snapshot.BattleState is not null)
             {
-                await completionSource.Task;
+                await completionSource.Task.WaitAsync(cancellationToken);
             }
         }
         finally
@@ -1170,7 +1225,8 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
             gameModel = new GameModel(session, texts, log, scheduler)
             {
                 CustomScenarioId = customScenarioId,
-                ScenarioModId = scenarioModId
+                ScenarioModId = scenarioModId,
+                AgentKeys = save.AgentKeys
             };
         }
         catch (CustomScenarioNotFoundException ex)
@@ -1289,7 +1345,7 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
 
         try
         {
-            GameSaveEntry entry = await gameSaveStore.SaveAsync(id, metadata, state);
+            GameSaveEntry entry = await gameSaveStore.SaveAsync(id, metadata, state, agentKeys: gameModel.AgentKeys);
             UpdateSavedState(gameModel, state);
 
             return entry;
@@ -1374,7 +1430,7 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
 
         try
         {
-            await gameSaveStore.SaveAsync(null, metadata, state);
+            await gameSaveStore.SaveAsync(null, metadata, state, agentKeys: gameModel.AgentKeys);
             UpdateSavedState(gameModel, state);
 
             return true;

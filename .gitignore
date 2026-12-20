@@ -9,3 +9,4 @@
 /tools/**/bin/
 /tools/**/obj/
 __pycache__/
+*/**/target/

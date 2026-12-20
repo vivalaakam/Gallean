@@ -31,7 +31,6 @@
                 Classes="plate"
                 local:PlateChrome.TextureSeed="6"
                 Command="{Binding ExportLeaderCommand}" />
-
         <Button Content="{local:Text 'Settings'}"
                 Classes="plate"
                 local:PlateChrome.TextureSeed="4"

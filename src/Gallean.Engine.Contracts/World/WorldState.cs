@@ -22,6 +22,14 @@ public sealed record WorldState(
     WorldScenarioState ScenarioState,
     ImmutableSortedDictionary<WorldPlayerId, WorldAiMemory> AiMemories)
 {
+    /// <summary>Identity of this playthrough. Empty until the scenario starts; saved with the world.</summary>
+    public Guid PlayId { get; init; }
+
+    public WorldState WithPlayId()
+    {
+        return PlayId == Guid.Empty ? this with { PlayId = Guid.NewGuid() } : this;
+    }
+
     public bool Equals(WorldState? other)
     {
         if (other is null)
@@ -50,7 +58,8 @@ public sealed record WorldState(
                Sites.SequenceEqual(other.Sites) &&
                Subraces.SequenceEqual(other.Subraces) &&
                ScenarioState.Equals(other.ScenarioState) &&
-               AiMemories.SequenceEqual(other.AiMemories);
+               AiMemories.SequenceEqual(other.AiMemories) &&
+               PlayId == other.PlayId;
     }
 
     public override int GetHashCode()
@@ -74,6 +83,7 @@ public sealed record WorldState(
         hash.AddSequence(Subraces);
         hash.Add(ScenarioState);
         hash.AddSequence(AiMemories);
+        hash.Add(PlayId);
 
         return hash.ToHashCode();
     }

@@ -72,7 +72,7 @@ internal sealed class GamepadController : IDisposable
         }
     }
 
-    private void OnPointerInput(object? _, PointerEventArgs e)
+    private void OnPointerInput(object? sender, PointerEventArgs e)
     {
         if (!GamepadPointerController.IsDispatching)
         {
@@ -80,7 +80,7 @@ internal sealed class GamepadController : IDisposable
         }
     }
 
-    private void OnKeyboardInput(object? _, KeyEventArgs e)
+    private void OnKeyboardInput(object? sender, KeyEventArgs e)
     {
         if (e.KeyDeviceType != KeyDeviceType.Gamepad)
         {

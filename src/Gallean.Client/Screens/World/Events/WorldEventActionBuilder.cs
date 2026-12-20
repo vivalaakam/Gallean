@@ -18,6 +18,11 @@ internal sealed class WorldEventActionBuilder(
 {
     private WorldPlayerId ViewPlayerId => snapshot.ViewPlayerId;
 
+    private WorldVisibility Visibility(WorldState state)
+    {
+        return WorldVisibility.Create(state, ViewPlayerId, fogEnabled);
+    }
+
     public WorldEventAction Build(Entry entry)
     {
         return entry switch
@@ -35,6 +40,7 @@ internal sealed class WorldEventActionBuilder(
             Entry.ObjectiveChange data => BuildObjectiveChange(data),
             Entry.StackIdle data => BuildStackIdle(data),
             Entry.TurnStart data => BuildTurnStart(data),
+            Entry.TurnIncome data => BuildTurnIncome(data),
             Entry.HotseatTurn data => BuildHotseatTurn(data),
             Entry.ScenarioEnd data => BuildScenarioEnd(data),
             Entry.FortificationEnter data => BuildFortificationEnter(data),
@@ -58,7 +64,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildStackMove(Entry.StackMove stackMove)
     {
-        WorldVisibility visibility = WorldVisibility.Create(stackMove.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(stackMove.State);
 
         if (visibility.IsAnyRevealed(stackMove.Steps.Select(step => step.Position)))
         {
@@ -72,7 +78,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildStackDestroy(Entry.StackDestroy stackDestroy)
     {
-        WorldVisibility visibility = WorldVisibility.Create(stackDestroy.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(stackDestroy.State);
 
         if (visibility.IsRevealed(stackDestroy.Stack.Position))
         {
@@ -89,7 +95,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildStackRemove(Entry.StackRemove stackRemove)
     {
-        WorldVisibility visibility = WorldVisibility.Create(stackRemove.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(stackRemove.State);
 
         if (visibility.IsRevealed(stackRemove.Stack.Position))
         {
@@ -103,7 +109,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildStackCreate(Entry.StackCreate stackCreate)
     {
-        WorldVisibility visibility = WorldVisibility.Create(stackCreate.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(stackCreate.State);
 
         if (visibility.IsRevealed(stackCreate.Stack.Position))
         {
@@ -117,7 +123,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildStackOwnerChange(Entry.StackOwnerChange stackOwnerChange)
     {
-        WorldVisibility visibility = WorldVisibility.Create(stackOwnerChange.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(stackOwnerChange.State);
 
         if (visibility.IsRevealed(stackOwnerChange.Position))
         {
@@ -131,7 +137,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildMountainRemove(Entry.MountainRemove mountainRemove)
     {
-        WorldVisibility visibility = WorldVisibility.Create(mountainRemove.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(mountainRemove.State);
 
         if (visibility.IsRevealed(mountainRemove.Center))
         {
@@ -147,7 +153,7 @@ internal sealed class WorldEventActionBuilder(
     {
         if (unfog.PlayerId == ViewPlayerId)
         {
-            WorldVisibility visibility = WorldVisibility.Create(unfog.State, ViewPlayerId, fogEnabled);
+            WorldVisibility visibility = Visibility(unfog.State);
 
             return Animate(unfog, visibility);
         }
@@ -159,7 +165,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildSpellCast(Entry.SpellCast spellCast)
     {
-        WorldVisibility visibility = WorldVisibility.Create(spellCast.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(spellCast.State);
 
         if (visibility.IsRevealed(spellCast.Position))
         {
@@ -173,7 +179,7 @@ internal sealed class WorldEventActionBuilder(
 
     private WorldEventAction BuildGlobalSpellCast(Entry.GlobalSpellCast spellCast)
     {
-        WorldVisibility visibility = WorldVisibility.Create(spellCast.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(spellCast.State);
         WorldPlan plan = WorldPlan.For(spellCast.State);
 
         if (visibility.IsRevealed(spellCast.Position))
@@ -204,7 +210,7 @@ internal sealed class WorldEventActionBuilder(
             return WorldEventAction.None;
         }
 
-        WorldVisibility visibility = WorldVisibility.Create(pause.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(pause.State);
 
         if (visibility.IsRevealed(focusPosition.Value))
         {
@@ -230,7 +236,7 @@ internal sealed class WorldEventActionBuilder(
         }
         else
         {
-            WorldVisibility visibility = WorldVisibility.Create(battle.State, ViewPlayerId, fogEnabled);
+            WorldVisibility visibility = Visibility(battle.State);
 
             if (visibility.IsRevealed(battle.Position))
             {
@@ -321,6 +327,22 @@ internal sealed class WorldEventActionBuilder(
         }
     }
 
+    private WorldEventAction BuildTurnIncome(Entry.TurnIncome turnIncome)
+    {
+        if (settings.ShowTurnIncome && turnIncome.PlayerId == ViewPlayerId)
+        {
+            return new WorldEventAction.TurnIncome(
+                [],
+                FocusPosition: null,
+                turnIncome.State.TurnInfo.TurnNumber,
+                turnIncome.Resources);
+        }
+        else
+        {
+            return WorldEventAction.None;
+        }
+    }
+
     private WorldEventAction BuildHotseatTurn(Entry.HotseatTurn hotseatTurn)
     {
         WorldPlayer player = hotseatTurn.State.Players[hotseatTurn.PlayerId];
@@ -356,7 +378,7 @@ internal sealed class WorldEventActionBuilder(
     private WorldEventAction BuildFortificationEnter(Entry.FortificationEnter enter)
     {
         WorldPlan plan = WorldPlan.For(enter.State);
-        WorldVisibility visibility = WorldVisibility.Create(enter.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(enter.State);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, enter.Position);
 
         return fortification switch
@@ -371,7 +393,7 @@ internal sealed class WorldEventActionBuilder(
     private WorldEventAction BuildFortificationExit(Entry.FortificationExit exit)
     {
         WorldPlan plan = WorldPlan.For(exit.State);
-        WorldVisibility visibility = WorldVisibility.Create(exit.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(exit.State);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, exit.Position);
 
         if (fortification is not (WorldCity or WorldCapital))
@@ -394,7 +416,7 @@ internal sealed class WorldEventActionBuilder(
     private WorldEventAction BuildRuinLoot(Entry.RuinLoot ruinLoot)
     {
         WorldPlan plan = WorldPlan.For(ruinLoot.State);
-        WorldVisibility visibility = WorldVisibility.Create(ruinLoot.State, ViewPlayerId, fogEnabled);
+        WorldVisibility visibility = Visibility(ruinLoot.State);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, ruinLoot.Position);
 
         if (fortification is null)
@@ -554,7 +576,7 @@ internal sealed class WorldEventActionBuilder(
         }
         else
         {
-            WorldVisibility visibility = WorldVisibility.Create(result.State, ViewPlayerId, fogEnabled);
+            WorldVisibility visibility = Visibility(result.State);
 
             if (visibility.IsRevealed(result.Position))
             {

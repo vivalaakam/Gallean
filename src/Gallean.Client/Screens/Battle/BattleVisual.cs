@@ -55,7 +55,7 @@ internal sealed partial class BattleVisual : AbstractAnimatedVisual, IDropTarget
     {
         base.OnPropertyChanged(e);
 
-        if (e.Property == SettingsScope.SettingsProperty)
+        if (e.Property == SettingsScope.SettingsProperty && IsEffectivelyVisible)
         {
             InvalidateVisual();
         }
@@ -223,7 +223,7 @@ internal sealed partial class BattleVisual : AbstractAnimatedVisual, IDropTarget
                 redraw = true;
             }
 
-            if (redraw)
+            if (redraw && IsEffectivelyVisible)
             {
                 didRedraw = true;
                 lastFrameIndex = frameIndex;

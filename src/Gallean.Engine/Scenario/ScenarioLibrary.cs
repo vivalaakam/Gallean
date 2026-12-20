@@ -185,7 +185,7 @@ public sealed class ScenarioLibrary(
         UnitStatsProvider unitStats = new(definitions, globals, scenario.Provider.Definition);
         EngineContext engineContext = new(random, definitions, unitStats, scenario.Provider, globals);
 
-        return new GameSession(engineContext, state);
+        return new GameSession(engineContext, state.WithPlayId());
     }
 
     private (ScenarioDatabase ScenarioDatabase, CampaignDatabase CampaignDatabase) LoadDatabases(

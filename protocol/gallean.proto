@@ -1,0 +1,535 @@
+syntax = "proto3";
+
+package gallean.protocol;
+option csharp_namespace = "Gallean.Client.Protocol";
+
+import "google/protobuf/empty.proto";
+
+service GameControl {
+  rpc Challenge (ChallengeRequest) returns (ControlResult);
+  rpc Execute (SignedCommand) returns (ControlResult);
+}
+
+service Agent {
+  rpc Decide (ActRequest) returns (ActResponse);
+  rpc Notify (AgentMessage) returns (google.protobuf.Empty);
+}
+
+enum ToolKind {
+  TOOL_KIND_UNSPECIFIED = 0;
+  TOOL_KIND_CONNECT = 1;
+  TOOL_KIND_OBSERVE = 2;
+  TOOL_KIND_INSPECT = 3;
+  TOOL_KIND_TAKE_CONTROL = 4;
+  TOOL_KIND_ACT = 5;
+  TOOL_KIND_RELEASE_CONTROL = 6;
+}
+
+enum ControlStatus {
+  CONTROL_STATUS_UNSPECIFIED = 0;
+  CONTROL_STATUS_UNAVAILABLE = 1;
+  CONTROL_STATUS_CHALLENGE = 2;
+  CONTROL_STATUS_CONNECTION_REQUIRED = 3;
+  CONTROL_STATUS_PLAYER_APPROVAL_REQUIRED = 4;
+  CONTROL_STATUS_APPROVED = 5;
+  CONTROL_STATUS_DECLINED = 6;
+  CONTROL_STATUS_PENDING = 7;
+  CONTROL_STATUS_READY = 8;
+  CONTROL_STATUS_WAITING = 9;
+  CONTROL_STATUS_CONTROLLED = 10;
+  CONTROL_STATUS_UNCHANGED = 11;
+  CONTROL_STATUS_ACCEPTED = 12;
+  CONTROL_STATUS_RELEASED = 13;
+  CONTROL_STATUS_HIDDEN = 14;
+}
+
+message ChallengeRequest { string key_id = 1; }
+
+message SignedCommand {
+  string key_id = 1;
+  uint64 sequence = 2;
+  bytes signature = 3;
+  // Sign epoch + newline + decimal sequence + newline + the protobuf encoding
+  // of command. The schema has no maps. Both implementations emit fields in
+  // field-number order and omit defaults, using the generated serializers.
+  ControlCommand command = 4;
+}
+
+message ControlCommand {
+  ToolKind tool = 1;
+  ControlArguments arguments = 2;
+}
+
+message ControlArguments {
+  optional string public_key = 1;
+  optional string session = 2;
+  optional string decision = 3;
+  optional uint64 nonce = 4;
+  optional uint64 if_nonce = 5;
+  optional uint32 command = 6;
+  bool autoplay = 7;
+  bool quick_actions = 8;
+  optional string unit = 9;
+  optional string item = 10;
+  optional string stack = 11;
+  optional string city = 12;
+}
+
+message ControlResult {
+  ControlStatus status = 1;
+  optional string phrase = 2;
+  optional string epoch = 3;
+  optional uint64 sequence = 4;
+  optional string session = 5;
+  optional string decision = 6;
+  optional uint64 nonce = 7;
+  Snapshot snapshot = 8;
+  optional string report = 9;
+  optional string play_id = 10;
+  repeated InspectionCard units = 11;
+  repeated InspectionCard items = 12;
+  repeated InspectionCard stacks = 13;
+  repeated InspectionCard cities = 14;
+}
+
+message InspectionCard { string id = 1; string text = 2; }
+message ActRequest { Snapshot snapshot = 1; }
+message ActResponse { uint32 version = 1; optional uint32 command = 2; }
+message AgentMessage { string text = 1; }
+
+enum Phase { PHASE_UNSPECIFIED = 0; PHASE_WORLD = 1; PHASE_BATTLE = 2; }
+enum Side { SIDE_UNSPECIFIED = 0; SIDE_ATTACKER = 1; SIDE_DEFENDER = 2; }
+enum UnitGroupKind { UNIT_GROUP_KIND_UNSPECIFIED = 0; UNIT_GROUP_KIND_STACK = 1; UNIT_GROUP_KIND_CITY = 2; }
+message UnitGroup { UnitGroupKind kind = 1; string id = 2; }
+
+message Snapshot {
+  uint32 version = 1;
+  Phase phase = 2;
+  int32 player_id = 3;
+  int32 turn = 4;
+  int32 gold = 5;
+  int32 death_mana = 6;
+  int32 rune_mana = 7;
+  int32 life_mana = 8;
+  int32 infernal_mana = 9;
+  int32 grove_mana = 10;
+  optional int32 battle_unit = 11;
+  repeated StackView stacks = 12;
+  repeated CityView cities = 13;
+  repeated BuildingView buildings = 14;
+  repeated RuinView ruins = 15;
+  optional MapView map = 16;
+  repeated MapObjectView objects = 17;
+  optional LeaderUpgradeView leader_upgrade = 18;
+  optional HotseatTurnView hotseat_turn = 19;
+  optional string reward = 20;
+  optional DialogView dialog = 21;
+  optional TurnIncomeView income = 22;
+  optional string objective = 23;
+  JournalView journal = 24;
+  repeated MapGoalView goals = 25;
+  repeated BattleUnitView battle_units = 26;
+  repeated Command commands = 27;
+}
+
+message StackView {
+  string id = 1;
+  int32 owner = 2;
+  int32 x = 3;
+  int32 y = 4;
+  int32 movement = 5;
+  bool own = 6;
+  repeated UnitView units = 7;
+}
+
+message UnitView {
+  string id = 1;
+  string definition = 2;
+  int32 hp = 3;
+  int32 max_hp = 4;
+  int32 level = 5;
+  optional uint32 line = 6;
+  optional uint32 flank = 7;
+}
+
+message CityView {
+  string id = 1;
+  string name = 2;
+  int32 owner = 3;
+  int32 x = 4;
+  int32 y = 5;
+  int32 entrance_x = 6;
+  int32 entrance_y = 7;
+  bool own = 8;
+  repeated UnitView units = 9;
+}
+
+message BuildingView {
+  string id = 1;
+  string name = 2;
+  string cost = 3;
+  bool acquired = 4;
+}
+
+message JournalView {
+  string title = 1;
+  string briefing = 2;
+  repeated JournalEntry entries = 3;
+}
+
+message JournalEntry {
+  int32 turn = 1;
+  string speaker = 2;
+  string emote = 3;
+  string text = 4;
+}
+
+message MapGoalView {
+  string kind = 1;
+  string id = 2;
+  string name = 3;
+  int32 x = 4;
+  int32 y = 5;
+  int32 width = 6;
+  int32 height = 7;
+}
+
+message RuinView {
+  string id = 1;
+  string name = 2;
+  int32 x = 3;
+  int32 y = 4;
+}
+
+message MapView {
+  int32 width = 1;
+  int32 height = 2;
+  repeated string rows = 3;
+}
+
+message MapObjectView {
+  string id = 1;
+  string kind = 2;
+  string name = 3;
+  bool own = 4;
+  int32 x = 5;
+  int32 y = 6;
+  int32 entrance_x = 7;
+  int32 entrance_y = 8;
+}
+
+message LeaderUpgradeView {
+  string stack = 1;
+  string leader = 2;
+  int32 level = 3;
+  int32 pending = 4;
+  repeated LeaderUpgradeOptionView options = 5;
+}
+
+message LeaderUpgradeOptionView {
+  string upgrade = 1;
+  string name = 2;
+  string description = 3;
+  bool recommended = 4;
+  bool available = 5;
+  string error = 6;
+}
+
+message HotseatTurnView {
+  int32 player_id = 1;
+  string lord_name = 2;
+  string race_name = 3;
+}
+
+message DialogView {
+  string speaker = 1;
+  string text = 2;
+}
+
+message TurnIncomeView {
+  int32 turn = 1;
+  int32 gold = 2;
+  int32 death_mana = 3;
+  int32 rune_mana = 4;
+  int32 life_mana = 5;
+  int32 infernal_mana = 6;
+  int32 grove_mana = 7;
+}
+
+message BattleUnitView {
+  int32 id = 1;
+  Side side = 2;
+  bool own = 3;
+  int32 line = 4;
+  int32 flank = 5;
+  int32 hp = 6;
+  int32 max_hp = 7;
+  int32 level = 8;
+  string definition = 9;
+  string attack = 10;
+}
+
+enum CommandKind {
+  COMMAND_KIND_UNSPECIFIED = 0;
+  COMMAND_KIND_END_TURN = 1;
+  COMMAND_KIND_QUICK_SAVE = 2;
+  COMMAND_KIND_QUICK_LOAD = 3;
+  COMMAND_KIND_MOVE_STACK = 4;
+  COMMAND_KIND_EXIT_STACK = 5;
+  COMMAND_KIND_HEAL_UNIT = 6;
+  COMMAND_KIND_RESURRECT_UNIT = 7;
+  COMMAND_KIND_BUILD = 8;
+  COMMAND_KIND_ATTACK_STACK = 9;
+  COMMAND_KIND_ATTACK_RUIN = 10;
+  COMMAND_KIND_LEARN_LEADER_UPGRADE = 11;
+  COMMAND_KIND_POSTPONE_LEADER_UPGRADE = 12;
+  COMMAND_KIND_OPEN_LEADER_UPGRADE = 13;
+  COMMAND_KIND_CONTINUE_HOTSEAT_TURN = 14;
+  COMMAND_KIND_PICK_UP_BAG = 15;
+  COMMAND_KIND_VISIT_SITE = 16;
+  COMMAND_KIND_RESEARCH_SPELL = 17;
+  COMMAND_KIND_CAST_SPELL = 18;
+  COMMAND_KIND_HIRE_UNIT = 19;
+  COMMAND_KIND_SWAP_UNIT = 20;
+  COMMAND_KIND_TRANSFER_UNIT = 21;
+  COMMAND_KIND_HIRE_MERCENARY = 22;
+  COMMAND_KIND_HIRE_LEADER = 23;
+  COMMAND_KIND_UPGRADE_CITY = 24;
+  COMMAND_KIND_PLANT_ROD = 25;
+  COMMAND_KIND_REMOVE_ROD = 26;
+  COMMAND_KIND_DEFEND = 27;
+  COMMAND_KIND_WAIT = 28;
+  COMMAND_KIND_SKIP = 29;
+  COMMAND_KIND_RETREAT = 30;
+  COMMAND_KIND_ATTACK_UNIT = 31;
+  COMMAND_KIND_ATTACK_TILE = 32;
+  COMMAND_KIND_CONFIRM = 33;
+  COMMAND_KIND_TRANSFER_ITEM = 34;
+  COMMAND_KIND_TRANSFER_INVENTORY = 35;
+}
+
+message Command {
+  uint32 index = 1;
+  CommandKind kind = 2;
+  oneof parameters {
+    MoveStackCommand move_stack = 10;
+    ExitStackCommand exit_stack = 11;
+    HealUnitCommand heal_unit = 12;
+    ResurrectUnitCommand resurrect_unit = 13;
+    BuildCommand build = 14;
+    AttackStackCommand attack_stack = 15;
+    AttackRuinCommand attack_ruin = 16;
+    LearnLeaderUpgradeCommand learn_leader_upgrade = 17;
+    PostponeLeaderUpgradeCommand postpone_leader_upgrade = 18;
+    OpenLeaderUpgradeCommand open_leader_upgrade = 19;
+    PickUpBagCommand pick_up_bag = 20;
+    VisitSiteCommand visit_site = 21;
+    ResearchSpellCommand research_spell = 22;
+    CastSpellCommand cast_spell = 23;
+    HireUnitCommand hire_unit = 24;
+    SwapUnitCommand swap_unit = 25;
+    TransferUnitCommand transfer_unit = 26;
+    HireMercenaryCommand hire_mercenary = 27;
+    HireLeaderCommand hire_leader = 28;
+    UpgradeCityCommand upgrade_city = 29;
+    PlantRodCommand plant_rod = 30;
+    RemoveRodCommand remove_rod = 31;
+    DefendCommand defend = 32;
+    WaitCommand wait = 33;
+    SkipCommand skip = 34;
+    RetreatCommand retreat = 35;
+    AttackUnitCommand attack_unit = 36;
+    AttackTileCommand attack_tile = 37;
+    TransferItemCommand transfer_item = 38;
+    TransferInventoryCommand transfer_inventory = 39;
+  }
+}
+
+message MoveStackCommand {
+  string stack = 1;
+  int32 x = 2;
+  int32 y = 3;
+}
+
+message ExitStackCommand {
+  string stack = 1;
+}
+
+message HealUnitCommand {
+  string unit = 1;
+  UnitGroup group = 2;
+}
+
+message ResurrectUnitCommand {
+  string unit = 1;
+  UnitGroup group = 2;
+}
+
+message BuildCommand {
+  string building = 1;
+  string title = 2;
+  string cost = 3;
+}
+
+message AttackStackCommand {
+  string stack = 1;
+  string target = 2;
+}
+
+message AttackRuinCommand {
+  string stack = 1;
+  string target = 2;
+}
+
+message LearnLeaderUpgradeCommand {
+  string stack = 1;
+  string upgrade = 2;
+  string title = 3;
+}
+
+message PostponeLeaderUpgradeCommand {
+  string stack = 1;
+}
+
+message OpenLeaderUpgradeCommand {
+  string stack = 1;
+}
+
+message PickUpBagCommand {
+  string stack = 1;
+  string bag = 2;
+  int32 x = 3;
+  int32 y = 4;
+}
+
+message VisitSiteCommand {
+  string stack = 1;
+  string site = 2;
+  string title = 3;
+  int32 x = 4;
+  int32 y = 5;
+}
+
+message ResearchSpellCommand {
+  string spell = 1;
+  string title = 2;
+  string description = 3;
+  string cost = 4;
+}
+
+message CastSpellCommand {
+  string spell = 1;
+  string title = 2;
+  string description = 3;
+  string cost = 4;
+  optional int32 x = 5;
+  optional int32 y = 6;
+  string affects = 7;
+}
+
+message HireUnitCommand {
+  string city = 1;
+  string unit = 2;
+  string title = 3;
+  string cost = 4;
+  uint32 line = 5;
+  uint32 flank = 6;
+}
+
+message SwapUnitCommand {
+  string unit = 1;
+  string title = 2;
+  UnitGroup group = 3;
+  uint32 line = 4;
+  uint32 flank = 5;
+}
+
+message TransferUnitCommand {
+  string unit = 1;
+  string title = 2;
+  UnitGroup source = 3;
+  UnitGroup target = 4;
+  uint32 line = 5;
+  uint32 flank = 6;
+}
+
+message TransferItemCommand {
+  string item = 1;
+  string title = 2;
+  UnitGroup source = 3;
+  UnitGroup target = 4;
+}
+
+message TransferInventoryCommand {
+  UnitGroup source = 1;
+  UnitGroup target = 2;
+}
+
+message HireMercenaryCommand {
+  string stack = 1;
+  string site = 2;
+  string site_title = 3;
+  string unit = 4;
+  string title = 5;
+  int32 level = 6;
+  string cost = 7;
+  uint32 line = 8;
+  uint32 flank = 9;
+}
+
+message HireLeaderCommand {
+  string city = 1;
+  string leader = 2;
+  string title = 3;
+  string description = 4;
+  string cost = 5;
+}
+
+message UpgradeCityCommand {
+  string city = 1;
+  string title = 2;
+  int32 level = 3;
+  string cost = 4;
+}
+
+message PlantRodCommand {
+  string stack = 1;
+  int32 x = 2;
+  int32 y = 3;
+  string cost = 4;
+}
+
+message RemoveRodCommand {
+  string stack = 1;
+  int32 x = 2;
+  int32 y = 3;
+}
+
+message DefendCommand {
+  int32 unit = 1;
+}
+
+message WaitCommand {
+  int32 unit = 1;
+}
+
+message SkipCommand {
+  int32 unit = 1;
+}
+
+message RetreatCommand {
+  int32 unit = 1;
+}
+
+message AttackUnitCommand {
+  int32 attacker = 1;
+  int32 target = 2;
+}
+
+message AttackTileCommand {
+  int32 attacker = 1;
+  Side side = 2;
+  uint32 line = 3;
+  uint32 flank = 4;
+}
+

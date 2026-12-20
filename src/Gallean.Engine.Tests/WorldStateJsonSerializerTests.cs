@@ -345,6 +345,42 @@ public sealed class WorldStateJsonSerializerTests
     }
 
     [Test]
+    public async Task PlayIdRoundTripTest()
+    {
+        Guid playId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        WorldMap map = TestHelpers.SimpleMap(2, 2);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Elf, map);
+        (GameSession session, _) = new TestWorldEngineBuilder().WithMap(map).WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior)).WithPlayer(player).BuildSession();
+        WorldState generated = session.World.State.WithPlayId();
+
+        Assert.That(generated.PlayId, Is.Not.EqualTo(Guid.Empty));
+        Assert.That(generated.WithPlayId().PlayId, Is.EqualTo(generated.PlayId));
+
+        WorldState state = session.World.State with { PlayId = playId };
+        using MemoryStream stream = new();
+
+        await WorldStateJsonSerializer.SerializeAsync(stream, state);
+        string json = Encoding.UTF8.GetString(stream.ToArray());
+
+        Assert.That(json, Does.Contain("\"playId\":\"11111111-2222-3333-4444-555555555555\""));
+
+        stream.Position = 0;
+        WorldState actual = await WorldStateJsonSerializer.DeserializeAsync(stream);
+
+        Assert.That(actual, Is.EqualTo(state));
+
+        JsonObject root = Assert.IsOfType<JsonObject>(JsonNode.Parse(json));
+
+        Assert.That(root.Remove("playId"), Is.True);
+
+        using MemoryStream legacyStream = new(Encoding.UTF8.GetBytes(root.ToJsonString()));
+        WorldState legacy = await WorldStateJsonSerializer.DeserializeAsync(legacyStream);
+
+        Assert.That(legacy.PlayId, Is.EqualTo(Guid.Empty));
+        Assert.That(legacy, Is.EqualTo(session.World.State));
+    }
+
+    [Test]
     public async Task MalformedBitmapTest()
     {
         WorldMap map = TestHelpers.SimpleMap(2, 2);
