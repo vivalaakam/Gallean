@@ -1,6 +1,8 @@
 {
   "formatVersion": 1,
   "translations": {
+    "Gamepad cursor speed": "Скорость курсора геймпада",
+    "Test with the right stick": "Проверить правым стиком",
     "(All)": "(Все)",
     "(Max)": "(Макс.)",
     "(Melee)": "(Ближайшие цели)",

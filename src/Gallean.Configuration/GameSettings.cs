@@ -22,8 +22,11 @@ public sealed record GameSettings(
     bool AllowPathBattles = true,
     bool MapGrid = false,
     bool ConfirmEndTurn = true,
-    bool NintendoGamepadLayout = false)
+    bool NintendoGamepadLayout = false,
+    int CursorSpeedPercent = 100)
 {
+    public int CursorSpeedPercent { get; } = Math.Clamp(CursorSpeedPercent, 50, 200);
+
     public const int CurrentFormatVersion = 6;
     public const int MinVolume = 0;
     public const int MaxVolume = 100;
@@ -87,7 +90,8 @@ public sealed record GameSettings(
         bool allowPathBattles,
         bool mapGrid,
         bool confirmEndTurn = true,
-        bool nintendoGamepadLayout = false)
+        bool nintendoGamepadLayout = false,
+        int cursorSpeedPercent = 100)
     {
         return new GameSettings(
             CurrentFormatVersion,
@@ -108,6 +112,7 @@ public sealed record GameSettings(
             allowPathBattles,
             mapGrid,
             confirmEndTurn,
-            nintendoGamepadLayout);
+            nintendoGamepadLayout,
+            cursorSpeedPercent);
     }
 }

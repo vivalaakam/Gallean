@@ -28,6 +28,7 @@ internal sealed partial class GamepadHint : Control
             IsEnabledProperty,
             GamepadScope.IsConnectedProperty,
             GamepadScope.GlyphStyleProperty,
+            SettingsScope.SettingsProperty,
             GamepadScope.IsLeftTriggerHeldProperty,
             GamepadScope.IsRightTriggerHeldProperty);
     }
@@ -49,6 +50,19 @@ internal sealed partial class GamepadHint : Control
 
     [GeneratedStyledProperty(DefaultValue = 8.0)]
     public partial double LeadingSpacing { get; set; }
+
+    private GamepadGlyphStyle GlyphStyleFor(GamepadButton button, GamepadGlyphStyle style)
+    {
+        if (!SettingsScope.GetSettings(this).NintendoGamepadLayout)
+        {
+            return style;
+        }
+
+        return button is GamepadButton.LeftShoulder or GamepadButton.RightShoulder
+            or GamepadButton.LeftTrigger or GamepadButton.RightTrigger
+            ? GamepadGlyphStyle.PlayStation
+            : style;
+    }
 
     internal static IconMoniker ResolveMoniker(GamepadButton button, GamepadGlyphStyle style)
     {
@@ -115,7 +129,7 @@ internal sealed partial class GamepadHint : Control
                     DrawHalo(context, x, offsetY, size);
                 }
 
-                DrawIcon(context, ResolveMoniker(Chord, style), x, offsetY, size);
+                DrawIcon(context, ResolveMoniker(Chord, GlyphStyleFor(Chord, style)), x, offsetY, size);
                 x += size + ChordSpacing;
             }
 
@@ -124,7 +138,9 @@ internal sealed partial class GamepadHint : Control
                 DrawHalo(context, x, offsetY, size);
             }
 
-            DrawIcon(context, ResolveMoniker(Button, style), x, offsetY, size);
+            // The snapshot swap already makes the logical button match the printed label.
+            // Mapping the glyph again shows the opposite letter.
+            DrawIcon(context, ResolveMoniker(Button, GlyphStyleFor(Button, style)), x, offsetY, size);
         }
     }
 

@@ -20,6 +20,7 @@ internal sealed partial class BattleScreenView : UserControl
     public BattleScreenView()
     {
         InitializeComponent();
+        UpdateChordPanels();
         DragDropBehavior.Attach(this);
 
         Battlefield.AddHandler(PointerPressedEvent, OnBattlefieldPointerPressed, RoutingStrategies.Bubble, true);
@@ -77,6 +78,30 @@ internal sealed partial class BattleScreenView : UserControl
         if (change.Property == GamepadScope.IsConnectedProperty)
         {
             CurrentViewModel?.SetGamepadConnected(GamepadScope.GetIsConnected(this));
+        }
+
+        if (change.Property == GamepadScope.IsLeftTriggerHeldProperty || change.Property == GamepadScope.IsRightTriggerHeldProperty ||
+            change.Property == SettingsScope.SettingsProperty || change.Property == GamepadScope.IsConnectedProperty)
+            UpdateChordPanels();
+    }
+
+    private void UpdateChordPanels()
+    {
+        if (LeftChordPanel is null || RightChordPanel is null) return;
+        bool connected = GamepadScope.GetIsConnected(this);
+        bool left = GamepadScope.GetIsLeftTriggerHeld(this);
+        LeftChordPanel.IsVisible = connected && left;
+        RightChordPanel.IsVisible = connected && !left && GamepadScope.GetIsRightTriggerHeld(this);
+        var active = LeftChordPanel.IsVisible ? LeftChordPanel : RightChordPanel;
+        if (!active.IsVisible || active.Child is not Grid grid) return;
+
+        foreach (Button action in grid.Children.OfType<Button>())
+        {
+            var content = (StackPanel)action.Content!;
+            var hint = (GamepadHint)content.Children[0];
+            var button = GamepadLayout.Map(hint.Button, SettingsScope.GetSettings(this).NintendoGamepadLayout);
+            Grid.SetRow(action, button switch { GamepadButton.Y => 0, GamepadButton.A => 2, _ => 1 });
+            Grid.SetColumn(action, button switch { GamepadButton.X => 0, GamepadButton.B => 2, _ => 1 });
         }
     }
 

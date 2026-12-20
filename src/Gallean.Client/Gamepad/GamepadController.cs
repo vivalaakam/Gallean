@@ -17,6 +17,7 @@ internal sealed class GamepadController : IDisposable
     private readonly ILog? log;
 
     private bool disposed;
+    private bool loggedInactiveGate;
     private bool wasConnected;
     private bool wasAPressed;
     private bool wasYPressed;
@@ -77,13 +78,7 @@ internal sealed class GamepadController : IDisposable
 
             if (snapshot is { } rawSnapshot && SettingsScope.GetSettings(window).NintendoGamepadLayout)
             {
-                snapshot = rawSnapshot with
-                {
-                    A = rawSnapshot.B,
-                    B = rawSnapshot.A,
-                    X = rawSnapshot.Y,
-                    Y = rawSnapshot.X
-                };
+                snapshot = rawSnapshot.ApplyNintendoLayout();
             }
 
             bool isConnected = snapshot is not null;
@@ -136,6 +131,13 @@ internal sealed class GamepadController : IDisposable
                 activeWorld?.SetGamepadPanDirection(default);
                 activeWorld?.SetGamepadZoomDirection(0);
                 pointerController.Deactivate(timestamp);
+                if (snapshot is { } preview && (preview.RightStickX != 0 || preview.RightStickY != 0) &&
+                    window is GameView { TopScreen: SettingsScreenViewModel } settingsWindow &&
+                    settingsWindow.GetTopScreenRoot() is SettingsScreenView settingsView)
+                {
+                    var stick = preview with { LeftStickX = preview.RightStickX, LeftStickY = preview.RightStickY };
+                    settingsView.MovePreview(pointerController.CursorDelta(stick.ResolveCursorVector(), delta));
+                }
 
                 if (isConnected && (!wasConnected || events.Count > 0))
                 {
@@ -177,7 +179,37 @@ internal sealed class GamepadController : IDisposable
 
     private bool IsWindowActive()
     {
-        return window is not Window desktopWindow || (desktopWindow.IsActive && desktopWindow.WindowState != WindowState.Minimized);
+        if (window is not Window desktopWindow)
+        {
+            return true;
+        }
+
+        if (desktopWindow.WindowState == WindowState.Minimized)
+        {
+            NoteInactiveGate("minimized");
+            return false;
+        }
+
+        // Gamescope keeps the fullscreen window as _NET_ACTIVE_WINDOW but often never
+        // delivers FocusIn, so Avalonia leaves IsActive false and the pad is never read.
+        if (desktopWindow.WindowState == WindowState.FullScreen || desktopWindow.IsActive)
+        {
+            return true;
+        }
+
+        NoteInactiveGate($"state={desktopWindow.WindowState} active={desktopWindow.IsActive}");
+        return false;
+    }
+
+    private void NoteInactiveGate(string reason)
+    {
+        if (loggedInactiveGate)
+        {
+            return;
+        }
+
+        loggedInactiveGate = true;
+        log?.Write($"Gamepad polling skipped: {reason}.");
     }
 
     private void Dispatch(GamepadKeyEvent evt)

@@ -32,6 +32,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private const int ControllerTypePs3 = 3;
     private const int ControllerTypePs4 = 4;
     private const int ControllerTypePs5 = 7;
+    private const int SdlHintOverride = 2;
 
     private readonly List<OpenedController> controllers = [];
     private readonly Exception? initializationError;
@@ -46,16 +47,21 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private long nextDiscoveryAt;
     private bool triedLinuxClassicFallback;
     private DateTimeOffset? linuxClassicRetryAt;
+    private string? lastUnmappedSummary;
     private GamepadGlyphStyle? lastActiveGlyphStyle;
 
     private delegate* unmanaged[Cdecl]<uint, int> initSubSystem;
     private delegate* unmanaged[Cdecl]<uint, void> quitSubSystem;
     private delegate* unmanaged[Cdecl]<byte*, byte*, int> setHint;
+    private delegate* unmanaged[Cdecl]<byte*, byte*, int, int> setHintWithPriority;
     private delegate* unmanaged[Cdecl]<void> pumpEvents;
     private delegate* unmanaged[Cdecl]<void> gameControllerUpdate;
     private delegate* unmanaged[Cdecl]<int> numJoysticks;
     private delegate* unmanaged[Cdecl]<int, int> isGameController;
     private delegate* unmanaged[Cdecl]<int, int> joystickGetDeviceInstanceId;
+    private delegate* unmanaged[Cdecl]<int, nint> joystickNameForIndex;
+    private delegate* unmanaged[Cdecl]<int, ushort> joystickGetDeviceVendor;
+    private delegate* unmanaged[Cdecl]<int, ushort> joystickGetDeviceProduct;
     private delegate* unmanaged[Cdecl]<nint, nint> gameControllerGetJoystick;
     private delegate* unmanaged[Cdecl]<nint, int> joystickInstanceId;
     private delegate* unmanaged[Cdecl]<int, nint> gameControllerOpen;
@@ -124,6 +130,28 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
                 setHint = (delegate* unmanaged[Cdecl]<byte*, byte*, int>)setHintExport;
                 SetSdlHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS\0"u8, "1\0"u8);
             }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_SetHintWithPriority", out nint setHintPriorityExport))
+            {
+                setHintWithPriority = (delegate* unmanaged[Cdecl]<byte*, byte*, int, int>)setHintPriorityExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_JoystickNameForIndex", out nint joystickNameExport))
+            {
+                joystickNameForIndex = (delegate* unmanaged[Cdecl]<int, nint>)joystickNameExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_JoystickGetDeviceVendor", out nint vendorExport))
+            {
+                joystickGetDeviceVendor = (delegate* unmanaged[Cdecl]<int, ushort>)vendorExport;
+            }
+
+            if (NativeLibrary.TryGetExport(libraryHandle, "SDL_JoystickGetDeviceProduct", out nint productExport))
+            {
+                joystickGetDeviceProduct = (delegate* unmanaged[Cdecl]<int, ushort>)productExport;
+            }
+
+            IgnoreSteamVirtualGamepadIdentity();
 
             int initResult = initSubSystem(SdlInitGameController);
 
@@ -220,6 +248,35 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
         }
     }
 
+    private void SetSdlHintWithPriority(ReadOnlySpan<byte> name, ReadOnlySpan<byte> value, int priority)
+    {
+        if (setHintWithPriority == null)
+        {
+            return;
+        }
+
+        fixed (byte* hintName = name)
+        fixed (byte* hintValue = value)
+        {
+            setHintWithPriority(hintName, hintValue, priority);
+        }
+    }
+
+    private void IgnoreSteamVirtualGamepadIdentity()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SteamVirtualGamepadInfo")))
+        {
+            return;
+        }
+
+        // Non-Steam shortcuts get SteamVirtualGamepadInfo. sdl2-compat then reports the
+        // virtual Xbox pad as that file's VID/PID, and Steam lists the same id in
+        // SDL_GAMECONTROLLER_IGNORE_DEVICES, so the pad stays a plain joystick.
+        Environment.SetEnvironmentVariable("SteamVirtualGamepadInfo", null);
+        SetSdlHintWithPriority("SteamVirtualGamepadInfo\0"u8, "\0"u8, SdlHintOverride);
+        log?.Write("Gamepad left the Steam virtual pad on its own identity.");
+    }
+
     private bool TryLinuxClassicFallback()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || linuxClassicMode || setHint == null)
@@ -242,6 +299,13 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
         {
             triedLinuxClassicFallback = true;
             linuxClassicRetryAt = now + TimeSpan.FromSeconds(2);
+            return false;
+        }
+
+        if (numJoysticks() > 0)
+        {
+            linuxClassicRetryAt = now + TimeSpan.FromSeconds(2);
+            return false;
         }
 
         quitSubSystem(SdlInitGameController);
@@ -476,7 +540,49 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             }
         }
 
+        if (!openedAny && controllers.Count == 0)
+        {
+            LogUnmappedJoysticks(count);
+        }
+
         return openedAny;
+    }
+
+    private void LogUnmappedJoysticks(int count)
+    {
+        if (log is null || joystickNameForIndex == null || count <= 0)
+        {
+            return;
+        }
+
+        string summary = string.Empty;
+
+        for (int index = 0; index < count; index++)
+        {
+            if (isGameController(index) == SdlTrue)
+            {
+                continue;
+            }
+
+            string name = Marshal.PtrToStringUTF8(joystickNameForIndex(index)) ?? string.Empty;
+            int vendor = joystickGetDeviceVendor != null ? joystickGetDeviceVendor(index) : -1;
+            int product = joystickGetDeviceProduct != null ? joystickGetDeviceProduct(index) : -1;
+
+            if (summary.Length > 0)
+            {
+                summary += "; ";
+            }
+
+            summary += $"index={index} name='{name}' vid={vendor:x4} pid={product:x4}";
+        }
+
+        if (summary.Length == 0 || summary == lastUnmappedSummary)
+        {
+            return;
+        }
+
+        lastUnmappedSummary = summary;
+        log.Write($"Gamepad joystick is not a game controller: {summary}.");
     }
 
     private bool HasControllerInstance(int instanceId)

@@ -27,6 +27,20 @@ internal readonly record struct GamepadSnapshot(
     private const double AxisMaxValue = 32767.0;
     private const double CursorResponseExponent = 1.5;
 
+    public GamepadSnapshot ApplyNintendoLayout()
+    {
+        bool Read(GamepadButton button, GamepadSnapshot raw) => GamepadLayout.Map(button, true) switch
+        {
+            GamepadButton.A => raw.A,
+            GamepadButton.B => raw.B,
+            GamepadButton.X => raw.X,
+            GamepadButton.Y => raw.Y,
+            _ => false
+        };
+        return this with { A = Read(GamepadButton.A, this), B = Read(GamepadButton.B, this),
+            X = Read(GamepadButton.X, this), Y = Read(GamepadButton.Y, this) };
+    }
+
     public GamepadDirection ResolveDirection(int deadZone = DefaultDeadZone)
     {
         if (DpadUp)

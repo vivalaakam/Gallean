@@ -44,6 +44,13 @@ internal sealed class GamepadPointerController : IDisposable
 
     internal Point? VirtualPosition => cursorPosition;
 
+    internal Vector CursorDelta(Vector direction, TimeSpan delta)
+    {
+        double scale = window.ClientSize.Height > 0 ? Math.Clamp(window.ClientSize.Height / ReferenceHeight, 0.75, 2.0) : 1.0;
+        double seconds = Math.Clamp(delta.TotalSeconds, 0, MaxStepSeconds);
+        return direction * (BaseCursorSpeed * scale * seconds * SettingsScope.GetSettings(window).CursorSpeedPercent / 100.0);
+    }
+
     public void Update(
         GamepadSnapshot snapshot,
         bool wasAPressed,
@@ -74,11 +81,7 @@ internal sealed class GamepadPointerController : IDisposable
 
         if (movingCursor && cursorPosition is { } currentPosition)
         {
-            double speedScale = window.ClientSize.Height > 0
-                ? Math.Clamp(window.ClientSize.Height / ReferenceHeight, 0.75, 2.0)
-                : 1.0;
-            double seconds = Math.Clamp(delta.TotalSeconds, 0.0, MaxStepSeconds);
-            Point nextPosition = ClampToClient(currentPosition + cursorVector * (BaseCursorSpeed * speedScale * seconds));
+            Point nextPosition = ClampToClient(currentPosition + CursorDelta(cursorVector, delta));
 
             cursorPosition = nextPosition;
             CursorScope.SetVirtualPosition(window, nextPosition);

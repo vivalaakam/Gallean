@@ -1,6 +1,8 @@
 {
   "formatVersion": 1,
   "translations": {
+    "Gamepad cursor speed": "Rychlost kurzoru gamepadu",
+    "Test with the right stick": "Vyzkoušejte pravou páčkou",
     "(All)": "(všechny)",
     "(Max)": "(Max.)",
     "(Melee)": "(na blízko)",

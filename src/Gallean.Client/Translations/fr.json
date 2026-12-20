@@ -1,6 +1,8 @@
 {
   "formatVersion": 1,
   "translations": {
+    "Gamepad cursor speed": "Vitesse du curseur de la manette",
+    "Test with the right stick": "Tester avec le stick droit",
     "(All)": "(Tous)",
     "(Max)": "(Max)",
     "(Melee)": "(Mêlée)",

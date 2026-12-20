@@ -6,6 +6,7 @@ namespace Gallean.Client;
 internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
 {
     private readonly GameViewModel gameViewModel;
+    private int cursorSpeedPercent;
     private int soundVolume;
     private int musicVolume;
     private int renderResolution;
@@ -27,6 +28,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
     {
         this.gameViewModel = gameViewModel;
 
+        cursorSpeedPercent = gameViewModel.Settings.CursorSpeedPercent;
         soundVolume = gameViewModel.Settings.SoundVolume;
         musicVolume = gameViewModel.Settings.MusicVolume;
         renderResolution = gameViewModel.Settings.RenderResolution;
@@ -239,6 +241,16 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         }
     }
 
+    public int CursorSpeedPercent
+    {
+        get => cursorSpeedPercent;
+        set
+        {
+            if (SetProperty(ref cursorSpeedPercent, Math.Clamp(value, 50, 200)))
+                Apply();
+        }
+    }
+
     public bool NintendoGamepadLayout
     {
         get => nintendoGamepadLayout;
@@ -273,7 +285,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
 
     private void Apply()
     {
-        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout));
+        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout, cursorSpeedPercent));
     }
 
     private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)

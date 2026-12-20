@@ -536,6 +536,66 @@
         </Border>
       </StackPanel>
 
+      <Border x:Name="LeftChordPanel" Classes="hud-plate" IsVisible="False" IsHitTestVisible="False"
+              HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto">
+          <Button Classes="pill" Focusable="False" Command="{Binding SwitchSidesCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="A" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Switch sides'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding OpenLogCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="B" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Show the battle log'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding ToggleAutoBattleCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="X" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Auto-play'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding AutoResolveCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="Y" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Instant resolve'}" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+
+      <Border x:Name="RightChordPanel" Classes="hud-plate" IsVisible="False" IsHitTestVisible="False"
+              HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto">
+          <Button Classes="pill" Focusable="False" Command="{Binding RetreatCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="A" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Retreat'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding SkipCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="B" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Skip'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding DefendCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="X" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Defend'}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="pill" Focusable="False" Command="{Binding WaitCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:GamepadHint Button="Y" LeadingSpacing="0" />
+              <TextBlock Text="{local:Text 'Wait'}" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+
       <Panel Classes="cached"
              HorizontalAlignment="Center"
              VerticalAlignment="Bottom"
