@@ -6,6 +6,30 @@ namespace Gallean.Client.Tests;
 
 public sealed class GamepadEmulatorTests
 {
+    [TestCase(0, 0, -1)]
+    [TestCase(0, -1, 0)]
+    [TestCase(1, 0, 1)]
+    [TestCase(1, 1, 2)]
+    [TestCase(-1, 1, 3)]
+    [TestCase(-1, 0, 4)]
+    public void RadialMenu_HighlightsSectorForDirection(double x, double y, int expected)
+    {
+        Assert.That(WorldRadialMenu.ResolveSector(new Vector(x, y), 5), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void RadialMenu_SuppressesChordsAndDoesNotReplayHeldButtons()
+    {
+        GamepadKeyEmulator emulator = new(TimeProvider.System);
+        GamepadSnapshot snapshot = default;
+        snapshot = snapshot with { LeftTrigger = true, X = true, DpadUp = true, Start = true };
+
+        Assert.That(emulator.ComputeKeyEvents(snapshot, true, true), Is.Empty);
+        snapshot = snapshot with { LeftTrigger = false };
+        Assert.That(emulator.ComputeKeyEvents(snapshot, true, true), Is.Empty);
+        Assert.That(emulator.ComputeKeyEvents(snapshot, true), Is.Empty);
+    }
+
     [Test]
     public void DPad_Up_ResolvesUp()
     {

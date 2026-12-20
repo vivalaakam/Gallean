@@ -43,9 +43,7 @@ internal sealed record WorldStackActionsViewModel(IReadOnlyList<WorldStackAction
                 Tr("X"),
                 IsAvailable: true,
                 IsHighlighted: true,
-                new WorldStackAction.Exchange(stack.Id),
-                GamepadChord: GamepadButton.RightTrigger,
-                GamepadButton: GamepadButton.X));
+                new WorldStackAction.Exchange(stack.Id)));
         }
 
         if (stack.PendingLeaderUpgrades > 0)

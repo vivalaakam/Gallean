@@ -15,14 +15,20 @@ internal sealed class GamepadController : IDisposable
     private readonly GamepadPointerController pointerController;
     private readonly AnimationClock frameClock = new();
     private readonly ILog? log;
+    private readonly IDisposable pointerMovedSubscription;
+    private readonly IDisposable pointerPressedSubscription;
+    private readonly IDisposable keyboardInputSubscription;
 
     private bool disposed;
     private bool loggedInactiveGate;
     private bool wasConnected;
     private bool wasAPressed;
+    private bool wasBPressed;
     private bool wasYPressed;
     private Visual? lastFallbackRoot;
-    private WorldVisual? lastActiveWorld;
+    private WorldScreenView? lastActiveWorld;
+    private bool wasLeftTriggerHeld;
+    private bool wasRightTriggerHeld;
 
     public GamepadController(TopLevel window, IGamepadStateReader reader, ILog? log = null, TimeProvider? timeProvider = null)
     {
@@ -32,6 +38,12 @@ internal sealed class GamepadController : IDisposable
         emulator = new GamepadKeyEmulator(timeProvider ?? TimeProvider.System);
         pointerController = new GamepadPointerController(window);
 
+        pointerMovedSubscription = window.AddDisposableHandler(
+            InputElement.PointerMovedEvent, OnPointerInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        pointerPressedSubscription = window.AddDisposableHandler(
+            InputElement.PointerPressedEvent, OnPointerInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        keyboardInputSubscription = window.AddDisposableHandler(
+            InputElement.KeyDownEvent, OnKeyboardInput, RoutingStrategies.Tunnel, handledEventsToo: true);
         Subscribe();
     }
 
@@ -43,10 +55,14 @@ internal sealed class GamepadController : IDisposable
         }
 
         disposed = true;
-        lastActiveWorld?.SetGamepadPanDirection(default);
-        lastActiveWorld?.SetGamepadZoomDirection(0);
+        lastActiveWorld?.World.SetGamepadPanDirection(default);
+        lastActiveWorld?.CancelRadialMenu();
         lastActiveWorld = null;
+        pointerMovedSubscription.Dispose();
+        pointerPressedSubscription.Dispose();
+        keyboardInputSubscription.Dispose();
         pointerController.Dispose();
+        GamepadScope.SetIsGamepadInput(window, false);
         GamepadScope.SetIsConnected(window, false);
         GamepadScope.SetIsLeftTriggerHeld(window, false);
         GamepadScope.SetIsRightTriggerHeld(window, false);
@@ -54,6 +70,22 @@ internal sealed class GamepadController : IDisposable
         if (reader is IDisposable disposableReader)
         {
             disposableReader.Dispose();
+        }
+    }
+
+    private void OnPointerInput(object? sender, PointerEventArgs e)
+    {
+        if (!GamepadPointerController.IsDispatching)
+        {
+            GamepadScope.SetIsGamepadInput(window, false);
+        }
+    }
+
+    private void OnKeyboardInput(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyDeviceType != KeyDeviceType.Gamepad)
+        {
+            GamepadScope.SetIsGamepadInput(window, false);
         }
     }
 
@@ -101,27 +133,60 @@ internal sealed class GamepadController : IDisposable
                 GamepadScope.SetIsRightTriggerHeld(window, false);
             }
 
-            WorldVisual? activeWorld = GetActiveWorldVisual();
+            WorldScreenView? activeWorld = GetActiveWorldView();
 
             if (!ReferenceEquals(lastActiveWorld, activeWorld))
             {
-                lastActiveWorld?.SetGamepadPanDirection(default);
-                lastActiveWorld?.SetGamepadZoomDirection(0);
+                lastActiveWorld?.World.SetGamepadPanDirection(default);
                 lastActiveWorld = activeWorld;
             }
 
+            bool leftTriggerHeld = snapshot?.LeftTrigger ?? false;
             bool worldMode = isConnected && activeWorld is not null;
-            IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(snapshot, suppressPointerControlledInputs: worldMode);
+            bool rightTriggerHeld = snapshot?.RightTrigger ?? false;
+            bool openMapMenu = leftTriggerHeld && !wasLeftTriggerHeld;
+            bool openHeroMenu = rightTriggerHeld && !wasRightTriggerHeld;
+            bool openRadialMenu = openMapMenu || openHeroMenu;
+            bool radialInput = worldMode && (openRadialMenu || activeWorld!.IsRadialMenuOpen);
+            IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(snapshot, worldMode, radialInput);
 
-            if (worldMode)
+            if (snapshot is not { } input)
             {
-                int zoomDirection = snapshot!.Value.LeftTrigger
-                    ? (snapshot.Value.DpadUp ? 1 : snapshot.Value.DpadDown ? -1 : 0)
-                    : 0;
-                Vector panVector = snapshot.Value.ResolvePanVector(includeDpad: zoomDirection == 0);
-                bool suppressPointerClick = snapshot.Value.LeftTrigger || snapshot.Value.RightTrigger;
-                activeWorld!.SetGamepadZoomDirection(zoomDirection);
-                activeWorld!.SetGamepadPanDirection(panVector);
+                GamepadScope.SetIsGamepadInput(window, false);
+            }
+            else if (events.Count > 0 || input.LeftTrigger || input.RightTrigger || input.A || input.Y ||
+                     input.ResolveCursorVector() != default || input.ResolvePanVector() != default)
+            {
+                GamepadScope.SetIsGamepadInput(window, true);
+            }
+
+            if (radialInput)
+            {
+                activeWorld!.World.SetGamepadPanDirection(default);
+                pointerController.Deactivate(timestamp);
+
+                GamepadSnapshot radialSnapshot = snapshot!.Value;
+                if (radialSnapshot.B && !wasBPressed)
+                {
+                    activeWorld.CancelRadialMenu();
+                }
+                else if (openRadialMenu && window.DataContext is GameViewModel game)
+                {
+                    activeWorld.OpenRadialMenu(forHero: !openMapMenu, game);
+                }
+                else
+                {
+                    activeWorld.UpdateRadialMenu(radialSnapshot);
+                    if (radialSnapshot.A && !wasAPressed)
+                    {
+                        activeWorld.ExecuteRadialAction();
+                    }
+                }
+            }
+            else if (worldMode)
+            {
+                Vector panVector = snapshot!.Value.ResolvePanVector();
+                activeWorld!.World.SetGamepadPanDirection(panVector);
                 pointerController.Update(
                     snapshot.Value,
                     wasAPressed,
@@ -129,12 +194,12 @@ internal sealed class GamepadController : IDisposable
                     delta,
                     timestamp,
                     panActive: panVector is not { X: 0, Y: 0 },
-                    suppressClick: suppressPointerClick);
+                    suppressClick: snapshot.Value.RightTrigger);
             }
             else
             {
-                activeWorld?.SetGamepadPanDirection(default);
-                activeWorld?.SetGamepadZoomDirection(0);
+                activeWorld?.World.SetGamepadPanDirection(default);
+                activeWorld?.CancelRadialMenu();
                 pointerController.Deactivate(timestamp);
                 if (snapshot is { } preview && (preview.RightStickX != 0 || preview.RightStickY != 0) &&
                     window is GameView { TopScreen: SettingsScreenViewModel } settingsWindow &&
@@ -150,8 +215,11 @@ internal sealed class GamepadController : IDisposable
                 }
             }
 
+            wasLeftTriggerHeld = leftTriggerHeld;
+            wasRightTriggerHeld = rightTriggerHeld;
             wasConnected = isConnected;
             wasAPressed = snapshot?.A ?? false;
+            wasBPressed = snapshot?.B ?? false;
             wasYPressed = snapshot?.Y ?? false;
 
             foreach (GamepadKeyEvent evt in events)
@@ -170,16 +238,14 @@ internal sealed class GamepadController : IDisposable
         }
     }
 
-    private WorldVisual? GetActiveWorldVisual()
+    private WorldScreenView? GetActiveWorldView()
     {
-        if (window is not GameView { TopScreen: WorldScreenViewModel } gameView)
+        if (window is not GameView { TopScreen: WorldScreenViewModel { IsActive: true } } gameView)
         {
             return null;
         }
 
-        return gameView.GetTopScreenRoot() is WorldScreenView worldView
-            ? worldView.World
-            : null;
+        return gameView.GetTopScreenRoot() as WorldScreenView;
     }
 
     private bool IsWindowActive()

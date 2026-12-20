@@ -88,7 +88,7 @@
                   HorizontalAlignment="Left"
                   VerticalAlignment="Top"
                   Margin="14,10,0,0">
-        <Button x:Name="CapitalButton" Classes="pill primary" Command="{Binding OpenCapitalCommand}" ToolTip.ShowDelay="0">
+        <Button x:Name="CapitalButton" IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}" Classes="pill primary" Command="{Binding OpenCapitalCommand}" ToolTip.ShowDelay="0">
           <ToolTip.Tip>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="{local:Text 'Capital'}" VerticalAlignment="Center" />
@@ -97,15 +97,12 @@
               </Border>
             </StackPanel>
           </ToolTip.Tip>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <local:IconVisual Moniker="Capital" />
-              <TextBlock Text="{local:Text 'Capital'}" />
-            </StackPanel>
-            <local:GamepadHint Chord="LeftTrigger" Button="X" IconSize="18" />
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <local:IconVisual Moniker="Capital" />
+            <TextBlock Text="{local:Text 'Capital'}" />
           </StackPanel>
         </Button>
-        <Button x:Name="SpellbookButton"
+        <Button x:Name="SpellbookButton" IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}"
                 Classes="pill"
                 local:PlateChrome.TextureSeed="2"
                 Command="{Binding OpenSpellbookCommand}"
@@ -118,15 +115,12 @@
               </Border>
             </StackPanel>
           </ToolTip.Tip>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <local:IconVisual Moniker="Spellbook" />
-              <TextBlock Text="{local:Text 'Spellbook'}" />
-            </StackPanel>
-            <local:GamepadHint Chord="LeftTrigger" Button="Y" IconSize="18" />
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <local:IconVisual Moniker="Spellbook" />
+            <TextBlock Text="{local:Text 'Spellbook'}" />
           </StackPanel>
         </Button>
-        <Button x:Name="QuestButton"
+        <Button x:Name="QuestButton" IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}"
                 Classes="pill"
                 local:PlateChrome.TextureSeed="3"
                 Command="{Binding OpenQuestCommand}"
@@ -139,12 +133,9 @@
               </Border>
             </StackPanel>
           </ToolTip.Tip>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <local:IconVisual Moniker="Quest" />
-              <TextBlock Text="{local:Text 'Quest'}" />
-            </StackPanel>
-            <local:GamepadHint Chord="LeftTrigger" Button="B" IconSize="18" />
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <local:IconVisual Moniker="Quest" />
+            <TextBlock Text="{local:Text 'Quest'}" />
           </StackPanel>
         </Button>
       </StackPanel>
@@ -404,8 +395,13 @@
                   </Panel>
                 </Button>
                 <StackPanel Classes="world-stack-card-actions"
-                            Classes.stack-actions="{Binding #Screen.((local:WorldScreenViewModel)DataContext).StackActions.HasItems, FallbackValue=False}"
-                            IsVisible="{Binding IsSelected}">
+                            Classes.stack-actions="{Binding #Screen.((local:WorldScreenViewModel)DataContext).StackActions.HasItems, FallbackValue=False}">
+                  <StackPanel.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="IsSelected" />
+                      <Binding Path="!$self.(local:GamepadScope.IsGamepadInput)" />
+                    </MultiBinding>
+                  </StackPanel.IsVisible>
                   <ItemsControl Classes="world-stack-card-stack-actions"
                                 IsVisible="{Binding #Screen.((local:WorldScreenViewModel)DataContext).StackActions.HasItems, FallbackValue=False}"
                                 ItemsSource="{Binding #Screen.((local:WorldScreenViewModel)DataContext).StackActions.Items}">
@@ -424,14 +420,6 @@
                                   CommandParameter="{Binding Action}">
                             <local:IconVisual Moniker="{Binding Icon}" />
                           </Button>
-                          <local:GamepadHint Chord="{Binding GamepadChord}"
-                                             Button="{Binding GamepadButton}"
-                                             IconSize="14"
-                                             LeadingSpacing="0"
-                                             HorizontalAlignment="Center"
-                                             VerticalAlignment="Bottom"
-                                             Margin="0,0,0,-7"
-                                             IsEnabled="{Binding #StackActionButton.IsEffectivelyEnabled}" />
                           <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #ActionSlot.IsPointerOver}">
                             <StackPanel Classes="world-caption">
                               <local:OutlinedTextBlock Classes="world-caption" Text="{Binding Label}" />
@@ -451,14 +439,6 @@
                               Command="{Binding #Screen.((local:WorldScreenViewModel)DataContext).InspectStackCommand}">
                         <local:IconVisual Moniker="Stack" />
                       </Button>
-                      <local:GamepadHint Chord="RightTrigger"
-                                         Button="Y"
-                                         IconSize="14"
-                                         LeadingSpacing="0"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Bottom"
-                                         Margin="0,0,0,-7"
-                                         IsEnabled="{Binding #InspectButton.IsEffectivelyEnabled}" />
                       <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #InspectButton.IsPointerOver}">
                         <StackPanel Classes="world-caption">
                           <local:OutlinedTextBlock Classes="world-caption" Text="{local:Text 'Inspect'}" />
@@ -474,14 +454,6 @@
                               Command="{Binding #Screen.((local:WorldScreenViewModel)DataContext).ContinuePathCommand}">
                         <local:IconVisual Moniker="ChevronsRight" />
                       </Button>
-                      <local:GamepadHint Chord="RightTrigger"
-                                         Button="A"
-                                         IconSize="14"
-                                         LeadingSpacing="0"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Bottom"
-                                         Margin="0,0,0,-7"
-                                         IsEnabled="{Binding #ContinueButton.IsEffectivelyEnabled}" />
                       <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #ContinueButton.IsPointerOver}">
                         <StackPanel Classes="world-caption">
                           <local:OutlinedTextBlock Classes="world-caption" Text="{local:Text 'Continue'}" />
@@ -497,14 +469,6 @@
                               Command="{Binding #Screen.((local:WorldScreenViewModel)DataContext).FinishStackCommand}">
                         <local:IconVisual Moniker="Check" />
                       </Button>
-                      <local:GamepadHint Chord="RightTrigger"
-                                         Button="B"
-                                         IconSize="14"
-                                         LeadingSpacing="0"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Bottom"
-                                         Margin="0,0,0,-7"
-                                         IsEnabled="{Binding #FinishButton.IsEffectivelyEnabled}" />
                       <local:AnchorPanel Classes="world-caption-anchor" IsVisible="{Binding #FinishButton.IsPointerOver}">
                         <StackPanel Classes="world-caption">
                           <local:OutlinedTextBlock Classes="world-caption" Text="{local:Text 'Done'}" />
@@ -523,7 +487,8 @@
       </Grid>
 
       <Panel HorizontalAlignment="Right" VerticalAlignment="Bottom">
-        <local:MedallionCornerDecorator Classes="world-medallion-corner">
+        <local:MedallionCornerDecorator Classes="world-medallion-corner"
+                                        IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}">
           <Panel>
             <Panel.RenderTransform>
               <Rotate3DTransform AngleX="16" Depth="560" />
@@ -721,6 +686,10 @@
         </ContentControl.DataTemplates>
       </ContentControl>
     </Popup>
+    <Grid IsVisible="{Binding IsActive}" IsHitTestVisible="False">
+      <local:WorldRadialMenu x:Name="RadialMenu" IsVisible="False"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
   </Grid>
 
 </UserControl>

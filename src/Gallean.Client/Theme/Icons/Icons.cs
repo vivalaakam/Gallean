@@ -100,6 +100,7 @@ internal static partial class Icons
             IconMoniker.Leader => AttackSourceWeaponIcon,
             IconMoniker.Leadership => LeadershipIcon,
             IconMoniker.LearnAbility => LearnAbilityIcon,
+            IconMoniker.LoadGame => LoadGameIcon,
             IconMoniker.Locked => LockedIcon,
             IconMoniker.Magic => MagicIcon,
             IconMoniker.ManaDeath => ManaDeathIcon,

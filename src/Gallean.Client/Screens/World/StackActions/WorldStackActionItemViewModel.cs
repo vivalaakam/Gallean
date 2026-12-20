@@ -6,6 +6,4 @@ internal sealed record WorldStackActionItemViewModel(
     string Hotkey,
     bool IsAvailable,
     bool IsHighlighted,
-    WorldStackAction Action,
-    GamepadButton GamepadChord = GamepadButton.None,
-    GamepadButton GamepadButton = GamepadButton.None);
+    WorldStackAction Action);

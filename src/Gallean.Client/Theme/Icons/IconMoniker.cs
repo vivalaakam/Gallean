@@ -91,6 +91,7 @@ internal enum IconMoniker
     Leader,
     Leadership,
     LearnAbility,
+    LoadGame,
     Locked,
     Magic,
     ManaDeath,

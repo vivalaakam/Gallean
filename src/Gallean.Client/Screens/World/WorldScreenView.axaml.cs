@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
+using Gallean.Client.Texts;
 using Gallean.Common;
 using Gallean.Engine;
 using AvaloniaAnimation = Avalonia.Animation.Animation;
@@ -17,6 +18,7 @@ internal sealed partial class WorldScreenView : UserControl
     private readonly IGameScenarioProvider scenario;
     private readonly DiagnosticsRecorder diagnostics;
     private CleanupList? cleanupList;
+    private WorldStackItemViewModel? radialHero;
 
     public WorldScreenView(IGameDefinitionProvider definitions, IGameScenarioProvider scenario, DiagnosticsRecorder diagnostics)
     {
@@ -34,6 +36,74 @@ internal sealed partial class WorldScreenView : UserControl
 
     private WorldScreenViewModel ViewModel => (WorldScreenViewModel)DataContext!;
     private IAssetProvider Assets => AssetScope.GetRequiredAssets(this);
+
+    internal bool IsRadialMenuOpen => RadialMenu.IsVisible;
+
+    internal void OpenRadialMenu(bool forHero, GameViewModel game)
+    {
+        if (forHero)
+        {
+            WorldStackItemViewModel? hero = ViewModel.StackItems.FirstOrDefault(item => item.IsSelected);
+            if (hero is null)
+            {
+                return;
+            }
+
+            radialHero = hero;
+            List<WorldRadialOption> options =
+            [
+                new(IconMoniker.Stack, TextKey.For("Inspect").Translation, ViewModel.InspectStackCommand),
+                new(IconMoniker.ChevronsRight, TextKey.For("Continue").Translation, ViewModel.ContinuePathCommand),
+                new(IconMoniker.Check, TextKey.For("Done").Translation, ViewModel.FinishStackCommand)
+            ];
+            if (ViewModel.StackActions is { } actions)
+            {
+                foreach (WorldStackActionItemViewModel item in actions.Items)
+                {
+                    options.Add(new WorldRadialOption(item.Icon, item.Label, ViewModel.ActivateStackActionCommand, item.Action));
+                }
+            }
+
+            RadialMenu.Open(options, hero);
+            return;
+        }
+
+        radialHero = null;
+        RadialMenu.Open(
+        [
+            new(IconMoniker.Capital, TextKey.For("Capital").Translation, ViewModel.OpenCapitalCommand),
+            new(IconMoniker.Spellbook, TextKey.For("Spellbook").Translation, ViewModel.OpenSpellbookCommand),
+            new(IconMoniker.Quest, TextKey.For("Quest").Translation, ViewModel.OpenQuestCommand),
+            new(IconMoniker.SaveGame, TextKey.For("Quick save").Translation, game.QuickSaveCommand),
+            new(IconMoniker.LoadGame, TextKey.For("Quick load").Translation, game.QuickLoadCommand)
+        ]);
+    }
+
+    internal void UpdateRadialMenu(GamepadSnapshot snapshot)
+    {
+        if (radialHero is { } hero && (!hero.IsSelected || !ViewModel.StackItems.Contains(hero)))
+        {
+            CancelRadialMenu();
+            return;
+        }
+
+        RadialMenu.UpdateSelection(snapshot);
+    }
+
+    internal void CancelRadialMenu()
+    {
+        RadialMenu.IsVisible = false;
+        radialHero = null;
+    }
+
+    internal void ExecuteRadialAction()
+    {
+        if (RadialMenu.IsVisible && RadialMenu.SelectedOption is { } option && option.Command.CanExecute(option.Parameter))
+        {
+            CancelRadialMenu();
+            option.Command.Execute(option.Parameter);
+        }
+    }
 
     private void OnWorldPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -133,6 +203,7 @@ internal sealed partial class WorldScreenView : UserControl
     {
         base.OnDetachedFromVisualTree(e);
 
+        CancelRadialMenu();
         SnapshotWorker?.Dispose();
         SnapshotWorker = null;
 

@@ -918,12 +918,12 @@ public sealed class GamepadControllerTests
     public async Task World_AButton_ClicksHudButtonAndDeactivatesVirtualCursor()
     {
         using Sandbox sb = Sandbox.Create();
-        (GameView window, GameViewModel gameViewModel, _, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb, includeCapital: true);
+        (GameView window, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
 
-        Button capitalButton = worldView.GetVisualDescendants()
+        Button menuButton = worldView.GetVisualDescendants()
             .OfType<Button>()
-            .First(button => button.Classes.Contains("primary"));
-        Point? buttonCenter = capitalButton.TranslatePoint(new Point(capitalButton.Bounds.Width / 2.0, capitalButton.Bounds.Height / 2.0), window);
+            .First(button => button.Command == world.OpenGameMenuCommand);
+        Point? buttonCenter = menuButton.TranslatePoint(new Point(menuButton.Bounds.Width / 2.0, menuButton.Bounds.Height / 2.0), window);
         Assert.That(buttonCenter, Is.Not.Null);
 
         window.MouseMove(buttonCenter!.Value);
@@ -931,7 +931,7 @@ public sealed class GamepadControllerTests
 
         await TapAsync(reader, Snapshot(a: true));
 
-        await WaitUntilAsync(() => gameViewModel.TopScreen is ManagementScreenViewModel, "A button did not click the Capital HUD button.");
+        await WaitUntilAsync(() => gameViewModel.TopScreen is GameMenuViewModel, "A button did not click the pause menu HUD button.");
         await WaitUntilAsync(() => CursorScope.GetVirtualPosition(window) is null, "Virtual cursor did not hide after leaving the world screen.");
     }
 
@@ -1026,7 +1026,10 @@ public sealed class GamepadControllerTests
     public async Task World_Select_WithConfirmDisabled_EndsTurnImmediately()
     {
         using Sandbox sb = Sandbox.Create();
-        (_, GameViewModel gameViewModel, WorldScreenViewModel world, _, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+        (GameView window, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+
+        Button endTurn = worldView.FindControl<Button>("EndTurnButton")!;
+        Assert.That(endTurn.IsEffectivelyVisible, Is.True);
 
         gameViewModel.UpdateSettings(gameViewModel.Settings with { ConfirmEndTurn = false });
         int initialTurn = world.RenderRequest.State.TurnInfo.TurnNumber;
@@ -1035,6 +1038,10 @@ public sealed class GamepadControllerTests
 
         await WaitUntilAsync(() => world.RenderRequest.State.TurnInfo.TurnNumber == initialTurn + 1, "Select did not end the turn immediately when confirmation is disabled.");
         Assert.That(gameViewModel.TopScreen, Is.SameAs(world));
+        Assert.That(endTurn.IsEffectivelyVisible, Is.False);
+
+        window.MouseMove(new Point(300, 300));
+        Assert.That(endTurn.IsEffectivelyVisible, Is.True);
     }
 
     [AvaloniaTest]
@@ -2249,78 +2256,63 @@ public sealed class GamepadControllerTests
     }
 
     [AvaloniaTest]
-    public async Task WorldScreen_L2AndR2Chords_WorkEndToEnd()
+    public async Task WorldScreen_MapAndHeroRadialMenus_WorkEndToEnd()
     {
         using Sandbox sb = Sandbox.Create();
         (GameView window, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) =
             await CreateWorldHarnessAsync(sb, includeCapital: true, adjacentStacks: true);
 
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
+        await OpenFromRadialMenuAsync<CityTabViewModel>(Snapshot());
+        await OpenFromRadialMenuAsync<SpellbookTabViewModel>(Snapshot(leftTrigger: true, stickX: 24000, stickY: -8000));
+        await OpenFromRadialMenuAsync<QuestTabViewModel>(Snapshot(leftTrigger: true, stickX: 15000, stickY: 24000));
 
-        await WaitUntilAsync(
-            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: CityTabViewModel },
-            "L2 + Square did not open Capital.");
-        gameViewModel.TopScreen!.CloseCommand.Execute(null);
-        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Capital.");
+        async Task OpenFromRadialMenuAsync<TTab>(GamepadSnapshot direction)
+        {
+            reader.Snapshot = Snapshot(leftTrigger: true);
+            await WaitUntilAsync(() => worldView.IsRadialMenuOpen, "L2 did not open the radial menu.");
+            reader.Snapshot = Snapshot();
+            await WaitForPollAsync(reader);
+            Assert.That(worldView.IsRadialMenuOpen, Is.True);
+            Assert.That(gameViewModel.TopScreen, Is.SameAs(world));
 
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, y: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(
-            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel },
-            "L2 + Triangle did not open Spellbook.");
-        gameViewModel.TopScreen!.CloseCommand.Execute(null);
-        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Spellbook.");
-
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, b: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(
-            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: QuestTabViewModel },
-            "L2 + Circle did not open Quest journal.");
-        gameViewModel.TopScreen!.CloseCommand.Execute(null);
-        await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Quest.");
+            reader.Snapshot = direction with { LeftTrigger = false };
+            await WaitForPollAsync(reader);
+            await TapAsync(reader, Snapshot(a: true));
+            await WaitUntilAsync(
+                () => gameViewModel.TopScreen is ManagementScreenViewModel management && management.SelectedTab is TTab,
+                "A did not open the selected tab.");
+            gameViewModel.TopScreen!.CloseCommand.Execute(null);
+            await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to the map.");
+            Assert.That(worldView.IsRadialMenuOpen, Is.False);
+        }
 
         WorldStackId alphaId = new("Alpha");
         world.SelectStackItemCommand.Execute(alphaId);
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == alphaId).IsSelected, "Alpha was not selected.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, y: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
+        WorldStackItemViewModel hero = world.StackItems.First(i => i.StackId == alphaId);
+        WorldRadialMenu menu = worldView.FindControl<WorldRadialMenu>("RadialMenu")!;
+        await OpenHeroRadialMenuAsync(Snapshot());
+        Assert.That(menu.GetVisualDescendants().OfType<SpriteVisual>().Any(sprite => sprite.SpriteKey == hero.PortraitKey), Is.True);
+        Assert.That(menu.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == hero.LeaderName), Is.True);
 
+        await TapAsync(reader, Snapshot(b: true));
+        Assert.That(worldView.IsRadialMenuOpen, Is.False);
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(world));
+
+        await OpenHeroRadialMenuAsync(Snapshot());
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: MapStackTabViewModel },
-            "R2 + Triangle did not open hero inspection.");
+            "The hero menu did not open hero inspection.");
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Inspect.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await OpenHeroRadialMenuAsync(Snapshot(dpadLeft: true));
+        await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: ExchangeTabViewModel },
-            "R2 + Square did not open Exchange.");
+            "The hero menu did not open Exchange.");
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Exchange.");
 
@@ -2332,12 +2324,8 @@ public sealed class GamepadControllerTests
         int worldPointerClicks = 0;
         worldView.World.PointerPressed += (_, _) => worldPointerClicks++;
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, a: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
+        await OpenHeroRadialMenuAsync(Snapshot(dpadRight: true));
+        await TapAsync(reader, Snapshot(a: true));
 
         await WaitUntilAsync(
             () =>
@@ -2345,19 +2333,25 @@ public sealed class GamepadControllerTests
                 world.CompleteAnimation();
                 return world.GameModel.Snapshot.WorldState.Stacks[alphaId].Position == targetPos;
             },
-            "R2 + Cross did not continue hero movement along plotted path.");
-        Assert.That(worldPointerClicks, Is.EqualTo(0), "R2 + Cross should not fire a synthetic left mouse click.");
+            "The hero menu did not continue movement along the plotted path.");
+        Assert.That(worldPointerClicks, Is.EqualTo(0), "Confirming a hero action should not fire a synthetic left mouse click.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, b: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
+        await OpenHeroRadialMenuAsync(Snapshot(stickX: -24000, stickY: 16000));
+        await TapAsync(reader, Snapshot(a: true));
 
         await WaitUntilAsync(
             () => world.StackItems.First(i => i.StackId == new WorldStackId("Bravo")).IsSelected && gameViewModel.TopScreen == world,
-            "R2 + Circle did not finish Alpha and advance to Bravo.");
+            "The hero menu did not finish Alpha and advance to Bravo.");
+        Assert.That(worldView.IsRadialMenuOpen, Is.False);
+
+        async Task OpenHeroRadialMenuAsync(GamepadSnapshot direction)
+        {
+            reader.Snapshot = Snapshot(rightTrigger: true);
+            await WaitUntilAsync(() => worldView.IsRadialMenuOpen, "R2 did not open the hero radial menu.");
+            reader.Snapshot = direction;
+            await WaitForPollAsync(reader);
+            Assert.That(worldView.IsRadialMenuOpen, Is.True);
+        }
     }
 
     [AvaloniaTest]
@@ -2659,17 +2653,17 @@ public sealed class GamepadControllerTests
             () => world.PositionInfo is null && !worldView.PositionInfoPopup.IsOpen,
             "Releasing Triangle did not hide object info popup on the world map.");
 
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, y: true);
-        await WaitForPollAsync(reader);
+        await WaitUntilAsync(() => worldView.IsRadialMenuOpen, "L2 did not open the radial menu.");
+        Assert.That(world.PositionInfo, Is.Null);
+        Assert.That(worldView.PositionInfoPopup.IsOpen, Is.False);
+
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(
-            () => gameViewModel.TopScreen is ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel },
-            "L2 + Triangle did not open Spellbook.");
-        Assert.That(world.PositionInfo, Is.Null);
+        Assert.That(worldView.IsRadialMenuOpen, Is.True);
+        await TapAsync(reader, Snapshot(b: true));
+        Assert.That(worldView.IsRadialMenuOpen, Is.False);
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(world));
     }
 
     [AvaloniaTest]
@@ -3644,37 +3638,40 @@ public sealed class GamepadControllerTests
     }
 
     [AvaloniaTest]
-    public async Task World_LeftTriggerDpadUpDown_ZoomsCameraWithoutPanning()
+    public async Task World_RadialMenu_ClosesOnBOrDisconnect()
     {
         using Sandbox sb = Sandbox.Create();
-        (_, _, _, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
+        (_, GameViewModel game, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) =
+            await CreateWorldHarnessAsync(sb, includeCapital: true);
 
+        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
+        await WaitUntilAsync(() => worldView.IsRadialMenuOpen, "L2 did not open the radial menu.");
+        Assert.That(worldView.FindControl<Button>("CapitalButton")!.IsVisible, Is.False);
+        Assert.That(worldView.FindControl<Button>("SpellbookButton")!.IsVisible, Is.False);
+        Assert.That(worldView.FindControl<Button>("QuestButton")!.IsVisible, Is.False);
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
+        Assert.That(worldView.IsRadialMenuOpen, Is.True);
+        Assert.That(game.TopScreen, Is.SameAs(world));
 
-        double initialZoom = worldView.Camera.TargetZoom;
-        Point initialTarget = worldView.Camera.Target;
+        reader.Snapshot = Snapshot(dpadUp: true);
+        await WaitForPollAsync(reader);
+        await TapAsync(reader, Snapshot(b: true));
+        Assert.That(worldView.IsRadialMenuOpen, Is.False);
+        Assert.That(game.TopScreen, Is.SameAs(world));
 
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitUntilAsync(() => worldView.IsRadialMenuOpen, "L2 did not reopen the radial menu.");
+        double zoom = worldView.Camera.TargetZoom;
+        Point target = worldView.Camera.Target;
         reader.Snapshot = Snapshot(leftTrigger: true, dpadUp: true);
-        await WaitUntilAsync(
-            () => worldView.Camera.TargetZoom > initialZoom * 1.1,
-            "L2 + D-pad Up did not zoom the world camera in.");
-
-        double zoomedIn = worldView.Camera.TargetZoom;
-        Assert.That(worldView.Camera.Target.Y, Is.EqualTo(initialTarget.Y).Within(2.0));
-
-        reader.Snapshot = Snapshot(leftTrigger: true, dpadDown: true);
-        await WaitUntilAsync(
-            () => worldView.Camera.TargetZoom < zoomedIn * 0.9,
-            "L2 + D-pad Down did not zoom the world camera out.");
-
-        reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
-        await SkipFramesAsync(2);
-        double stoppedZoom = worldView.Camera.TargetZoom;
-        await SkipFramesAsync(4);
+        Assert.That(worldView.Camera.TargetZoom, Is.EqualTo(zoom));
+        Assert.That(worldView.Camera.Target, Is.EqualTo(target));
 
-        Assert.That(worldView.Camera.TargetZoom, Is.EqualTo(stoppedZoom).Within(0.001));
+        reader.Snapshot = null;
+        await WaitUntilAsync(() => !worldView.IsRadialMenuOpen, "Disconnect did not close the radial menu.");
+        Assert.That(game.TopScreen, Is.SameAs(world));
+        Assert.That(worldView.FindControl<Button>("CapitalButton")!.IsVisible, Is.True);
     }
 }

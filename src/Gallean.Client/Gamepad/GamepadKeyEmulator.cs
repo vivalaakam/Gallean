@@ -29,7 +29,8 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
     private bool heldRightTriggerY;
     private GamepadDirection heldDirection;
 
-    public IReadOnlyList<GamepadKeyEvent> ComputeKeyEvents(GamepadSnapshot? snapshot, bool suppressPointerControlledInputs = false)
+    public IReadOnlyList<GamepadKeyEvent> ComputeKeyEvents(GamepadSnapshot? snapshot, bool suppressPointerControlledInputs = false,
+        bool suppressAllInputs = false)
     {
         List<GamepadKeyEvent>? events = null;
 
@@ -39,6 +40,13 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
             previous = null;
             nextRepeatAt = DateTimeOffset.MinValue;
 
+            return events ?? (IReadOnlyList<GamepadKeyEvent>)[];
+        }
+
+        if (suppressAllInputs)
+        {
+            ReleaseHeldKeys(ref events);
+            previous = snapshot;
             return events ?? (IReadOnlyList<GamepadKeyEvent>)[];
         }
 
