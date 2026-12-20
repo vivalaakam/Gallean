@@ -279,32 +279,46 @@
                 <local:GamepadHint Grid.Column="2" Chord="RightTrigger" Button="X" />
               </Grid>
             </local:PriceButton>
-            <local:HotkeyHint Classes="side" Text="{local:Text 'H'}">
-              <Button x:Name="HealButton"
-                      Classes="pill action l2-action"
-                      local:PlateChrome.TextureSeed="3"
-                      IsEnabled="{Binding IsHealActionAvailable}"
-                      Command="{Binding HealCommand}">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <local:IconVisual Grid.Column="0" Moniker="Heal" Foreground="{Binding $parent[Button].Foreground}" />
-                  <local:HotkeyLabel Grid.Column="1" Text="{local:Text 'Heal unit'}" Hotkey="H" />
-                  <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="A" IsEnabled="{Binding CanHealActiveUnit}" />
-                </Grid>
-              </Button>
-            </local:HotkeyHint>
-            <local:HotkeyHint Classes="side" Text="{local:Text 'R'}">
-              <Button x:Name="ResurrectButton"
-                      Classes="pill action l2-action"
-                      local:PlateChrome.TextureSeed="4"
-                      IsEnabled="{Binding IsResurrectActionAvailable}"
-                      Command="{Binding ResurrectCommand}">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <local:IconVisual Grid.Column="0" Moniker="Resurrect" Foreground="{Binding $parent[Button].Foreground}" />
-                  <local:HotkeyLabel Grid.Column="1" Text="{local:Text 'Resurrect unit'}" Hotkey="R" />
-                  <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="B" IsEnabled="{Binding CanResurrectActiveUnit}" />
-                </Grid>
-              </Button>
-            </local:HotkeyHint>
+            <Button x:Name="HealButton"
+                    Classes="pill action l2-action"
+                    local:PlateChrome.TextureSeed="3"
+                    IsEnabled="{Binding IsHealActionAvailable}"
+                    Command="{Binding HealCommand}"
+                    ToolTip.ShowDelay="0">
+              <ToolTip.Tip>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{local:Text 'Heal unit'}" VerticalAlignment="Center" />
+                  <Border Classes="keycap">
+                    <TextBlock Text="{local:Text 'H'}" />
+                  </Border>
+                </StackPanel>
+              </ToolTip.Tip>
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <local:IconVisual Grid.Column="0" Moniker="Heal" Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Grid.Column="1" Text="{local:Text 'Heal unit'}" />
+                <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="A" IsEnabled="{Binding CanHealActiveUnit}" />
+              </Grid>
+            </Button>
+            <Button x:Name="ResurrectButton"
+                    Classes="pill action l2-action"
+                    local:PlateChrome.TextureSeed="4"
+                    IsEnabled="{Binding IsResurrectActionAvailable}"
+                    Command="{Binding ResurrectCommand}"
+                    ToolTip.ShowDelay="0">
+              <ToolTip.Tip>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{local:Text 'Resurrect unit'}" VerticalAlignment="Center" />
+                  <Border Classes="keycap">
+                    <TextBlock Text="{local:Text 'R'}" />
+                  </Border>
+                </StackPanel>
+              </ToolTip.Tip>
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <local:IconVisual Grid.Column="0" Moniker="Resurrect" Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Grid.Column="1" Text="{local:Text 'Resurrect unit'}" />
+                <local:GamepadHint Grid.Column="2" Chord="LeftTrigger" Button="B" IsEnabled="{Binding CanResurrectActiveUnit}" />
+              </Grid>
+            </Button>
             <Button x:Name="DismissButton"
                     Classes="pill action l2-action"
                     local:PlateChrome.TextureSeed="5"

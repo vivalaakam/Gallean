@@ -98,6 +98,15 @@ public sealed class VisualTests
         }));
     }
 
+    private static void AssertHotkeyTooltip(Button button, string hotkey)
+    {
+        StackPanel panel = Assert.IsOfType<StackPanel>(ToolTip.GetTip(button));
+        Border keycap = panel.Children.OfType<Border>().Single(border => border.Classes.Contains("keycap"));
+        TextBlock label = Assert.IsOfType<TextBlock>(keycap.Child);
+
+        Assert.That(label.Text, Is.EqualTo(hotkey));
+    }
+
     private GameModel LoadScenario(WorldState? worldState)
     {
         GameLoader loader = new(new RandomProvider(0), GameDataCommon.Path, mod: null);
@@ -1278,7 +1287,16 @@ public sealed class VisualTests
         world.SelectNextStackCommand.Execute(null);
         window.KeyPress(Key.LeftAlt, RawInputModifiers.Alt, PhysicalKey.AltLeft, null);
 
-        await WaitForWorldAsync(window);
+        WorldScreenView view = await WaitForWorldAsync(window);
+
+        Assert.That(view.GetVisualDescendants().OfType<HotkeyHint>(), Is.Empty);
+        AssertHotkeyTooltip(view.CapitalButton, "C");
+
+        Point center = new(view.CapitalButton.Bounds.Width / 2, view.CapitalButton.Bounds.Height / 2);
+        window.MouseMove(Assert.NotNull(view.CapitalButton.TranslatePoint(center, window)));
+        await WaitUntilAsync(() => ToolTip.GetIsOpen(view.CapitalButton));
+
+        Assert.That(ToolTip.GetIsOpen(view.CapitalButton), Is.True);
 
         await CaptureAsync(window);
     }
@@ -2570,6 +2588,34 @@ public sealed class VisualTests
         await gameModel.World.DispatchCommandAsync(new WorldStartGameCommand());
 
         gameViewModel.OpenScreen(ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, new WorldFortificationId("S107FT0000")));
+
+        await CaptureAsync(window);
+    }
+
+    [AvaloniaTest]
+    public async Task CityHotkeyHintsTest()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        GameModel gameModel = LoadScenario(null);
+
+        (GameViewModel gameViewModel, GameView window) = Initialize(sb, BaseWidth, BaseHeight);
+
+        await gameModel.World.DispatchCommandAsync(new WorldStartGameCommand());
+
+        gameViewModel.OpenScreen(ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, new WorldFortificationId("S107FT0000")));
+        window.KeyPress(Key.LeftAlt, RawInputModifiers.Alt, PhysicalKey.AltLeft, null);
+
+        await SkipFramesAsync(5);
+
+        ManagementScreenView managementView = window.GetVisualDescendants().OfType<ManagementScreenView>().First();
+        CityTabView view = managementView.GetVisualDescendants().OfType<CityTabView>().First();
+
+        Assert.That(view.GetVisualDescendants().OfType<HotkeyHint>(), Is.Empty);
+        AssertHotkeyTooltip(view.HealButton, "H");
+        AssertHotkeyTooltip(view.ResurrectButton, "R");
+        AssertHotkeyTooltip(managementView.PreviousTabButton, "Q");
+        AssertHotkeyTooltip(managementView.NextTabButton, "E");
 
         await CaptureAsync(window);
     }
