@@ -2,10 +2,6 @@ using Avalonia.Input;
 
 namespace Gallean.Client;
 
-/// <summary>
-/// Converts consecutive gamepad snapshots into synthetic key events.
-/// Pure decision logic; no SDL or Avalonia dependencies.
-/// </summary>
 internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
 {
     private static readonly TimeSpan RepeatDelay = TimeSpan.FromMilliseconds(260);
@@ -79,10 +75,10 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
             ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
             ReleaseRightTriggerChords(ref events);
 
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerA, current.A, was?.A ?? false, ref heldLeftTriggerA);
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerB, current.B, was?.B ?? false, ref heldLeftTriggerB);
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerX, current.X, was?.X ?? false, ref heldLeftTriggerX);
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerY, current.Y, was?.Y ?? false, ref heldLeftTriggerY);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerA, current.A, was?.A ?? false, ref heldLeftTriggerA);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerB, current.B, was?.B ?? false, ref heldLeftTriggerB);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerX, current.X, was?.X ?? false, ref heldLeftTriggerX);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerY, current.Y, was?.Y ?? false, ref heldLeftTriggerY);
         }
         else if (rightTriggerChord)
         {
@@ -90,10 +86,10 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
             ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
             ReleaseLeftTriggerChords(ref events);
 
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.RightTriggerA, current.A, was?.A ?? false, ref heldRightTriggerA);
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.RightTriggerB, current.B, was?.B ?? false, ref heldRightTriggerB);
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.RightTriggerX, current.X, was?.X ?? false, ref heldRightTriggerX);
-            EmitChordButtonEvents(ref events, GamepadVirtualKeys.RightTriggerY, current.Y, was?.Y ?? false, ref heldRightTriggerY);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerA, current.A, was?.A ?? false, ref heldRightTriggerA);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerB, current.B, was?.B ?? false, ref heldRightTriggerB);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerX, current.X, was?.X ?? false, ref heldRightTriggerX);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerY, current.Y, was?.Y ?? false, ref heldRightTriggerY);
         }
         else
         {
@@ -128,13 +124,13 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
                 nextRepeatAt = DateTimeOffset.MinValue;
             }
 
-            EmitChordButtonEvents(
+            EmitButtonEvents(
                 ref events,
                 GamepadVirtualKeys.LeftTriggerLeft,
                 currentDirection == GamepadDirection.Left,
                 previousDirection == GamepadDirection.Left,
                 ref heldLeftTriggerLeft);
-            EmitChordButtonEvents(
+            EmitButtonEvents(
                 ref events,
                 GamepadVirtualKeys.LeftTriggerRight,
                 currentDirection == GamepadDirection.Right,
@@ -223,20 +219,6 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
     private static void ReleaseButtonIfHeld(ref List<GamepadKeyEvent>? events, Key key, ref bool isHeld)
     {
         if (isHeld)
-        {
-            AddEvent(ref events, new GamepadKeyEvent(key, IsUp: true));
-            isHeld = false;
-        }
-    }
-
-    private static void EmitChordButtonEvents(ref List<GamepadKeyEvent>? events, Key key, bool currentlyPressed, bool wasPressed, ref bool isHeld)
-    {
-        if (currentlyPressed && !wasPressed)
-        {
-            AddEvent(ref events, new GamepadKeyEvent(key, IsUp: false));
-            isHeld = true;
-        }
-        else if (!currentlyPressed && isHeld)
         {
             AddEvent(ref events, new GamepadKeyEvent(key, IsUp: true));
             isHeld = false;

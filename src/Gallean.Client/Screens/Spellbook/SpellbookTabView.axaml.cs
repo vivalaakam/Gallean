@@ -127,21 +127,21 @@ internal sealed partial class SpellbookTabView : UserControl
 
     private void MoveGamepadSelection(SpellbookTabViewModel viewModel, Key direction)
     {
-        Visual referenceVisual = this.FindControl<ItemsControl>("LevelsControl") as Visual ?? this;
-        List<(Button Button, SpellbookItemViewModel Spell, Point Center, Rect Bounds)> tiles = [];
+        Visual levels = FindLevelsControl() ?? (Visual)this;
+        List<(SpellbookItemViewModel Spell, Point Center, Rect Bounds)> tiles = [];
 
-        foreach (Button button in this.GetVisualDescendants().OfType<Button>())
+        foreach (Button button in levels.GetVisualDescendants().OfType<Button>())
         {
             if (button.DataContext is SpellbookItemViewModel spell &&
                 button.IsEffectivelyVisible &&
                 button.Bounds.Width > 0 &&
                 button.Bounds.Height > 0)
             {
-                Point? center = button.TranslatePoint(new Point(button.Bounds.Width / 2.0, button.Bounds.Height / 2.0), referenceVisual);
+                Point? center = button.TranslatePoint(new Point(button.Bounds.Width / 2.0, button.Bounds.Height / 2.0), levels);
 
                 if (center is { } point)
                 {
-                    tiles.Add((button, spell, point, button.Bounds));
+                    tiles.Add((spell, point, button.Bounds));
                 }
             }
         }
@@ -152,9 +152,20 @@ internal sealed partial class SpellbookTabView : UserControl
             return;
         }
 
+        var selectedSpell = FindNextSpell(tiles, viewModel.SelectedSpell, direction);
+        if (selectedSpell is not null)
+        {
+            viewModel.SelectGamepadSpell(selectedSpell);
+        }
+    }
+
+    private static SpellbookItemViewModel? FindNextSpell(
+        List<(SpellbookItemViewModel Spell, Point Center, Rect Bounds)> tiles,
+        SpellbookItemViewModel? selectedSpell, Key direction)
+    {
         int currentIndex = -1;
 
-        if (viewModel.SelectedSpell is { } selected)
+        if (selectedSpell is { } selected)
         {
             for (int index = 0; index < tiles.Count; index++)
             {
@@ -168,11 +179,10 @@ internal sealed partial class SpellbookTabView : UserControl
 
         if (currentIndex < 0)
         {
-            viewModel.SelectGamepadSpell(tiles[0].Spell);
-            return;
+            return tiles[0].Spell;
         }
 
-        (Button _, SpellbookItemViewModel _, Point currentCenter, Rect currentBounds) = tiles[currentIndex];
+        (SpellbookItemViewModel _, Point currentCenter, Rect currentBounds) = tiles[currentIndex];
         SpellbookItemViewModel? next = null;
 
         if (direction is Key.Left or Key.Right)
@@ -180,9 +190,9 @@ internal sealed partial class SpellbookTabView : UserControl
             double rowTolerance = Math.Max(32.0, currentBounds.Height * 0.5);
             double bestDistance = double.MaxValue;
 
-            foreach ((_, SpellbookItemViewModel spell, Point center, _) in tiles)
+            foreach ((SpellbookItemViewModel spell, Point center, _) in tiles)
             {
-                if (ReferenceEquals(spell, viewModel.SelectedSpell))
+                if (ReferenceEquals(spell, selectedSpell))
                 {
                     continue;
                 }
@@ -208,9 +218,9 @@ internal sealed partial class SpellbookTabView : UserControl
         {
             double minRowDistance = double.MaxValue;
 
-            foreach ((_, SpellbookItemViewModel spell, Point center, _) in tiles)
+            foreach ((SpellbookItemViewModel spell, Point center, _) in tiles)
             {
-                if (ReferenceEquals(spell, viewModel.SelectedSpell))
+                if (ReferenceEquals(spell, selectedSpell))
                 {
                     continue;
                 }
@@ -230,9 +240,9 @@ internal sealed partial class SpellbookTabView : UserControl
                 double bestHorizontalDistance = double.MaxValue;
                 double bestVerticalDistance = double.MaxValue;
 
-                foreach ((_, SpellbookItemViewModel spell, Point center, _) in tiles)
+                foreach ((SpellbookItemViewModel spell, Point center, _) in tiles)
                 {
-                    if (ReferenceEquals(spell, viewModel.SelectedSpell))
+                    if (ReferenceEquals(spell, selectedSpell))
                     {
                         continue;
                     }
@@ -259,11 +269,11 @@ internal sealed partial class SpellbookTabView : UserControl
             }
         }
 
-        if (next is not null)
-        {
-            viewModel.SelectGamepadSpell(next);
-        }
+        return next;
     }
+
+    private ItemsControl? FindLevelsControl() => LevelsControl ??
+        this.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(control => control.Name == "LevelsControl");
 
     private void ScheduleRefocusSelectedSpell()
     {
@@ -284,7 +294,8 @@ internal sealed partial class SpellbookTabView : UserControl
             return;
         }
 
-        foreach (Button button in this.GetVisualDescendants().OfType<Button>())
+        Visual levels = FindLevelsControl() ?? (Visual)this;
+        foreach (Button button in levels.GetVisualDescendants().OfType<Button>())
         {
             if (ReferenceEquals(button.DataContext, selected) &&
                 button.IsEffectivelyVisible &&

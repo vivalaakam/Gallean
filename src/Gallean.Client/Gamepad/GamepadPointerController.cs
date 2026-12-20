@@ -6,10 +6,6 @@ using Avalonia.Interactivity;
 
 namespace Gallean.Client;
 
-/// <summary>
-/// Drives a software-rendered virtual cursor and synthetic Avalonia mouse events from
-/// the gamepad's left stick and A button while the world map is active.
-/// </summary>
 internal sealed class GamepadPointerController : IDisposable
 {
     internal const double BaseCursorSpeed = 900.0;

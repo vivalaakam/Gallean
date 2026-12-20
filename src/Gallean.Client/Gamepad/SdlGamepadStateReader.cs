@@ -2,9 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace Gallean.Client;
 
-/// <summary>
-/// Reads gamepad state through SDL2 via direct native function pointers (NativeAOT-safe).
-/// </summary>
 internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDisposable
 {
     private const uint SdlInitGameController = 0x00002000u;
@@ -46,6 +43,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private bool disposed;
     private bool loggedReadError;
     private bool linuxClassicMode;
+    private long nextDiscoveryAt;
     private bool triedLinuxClassicFallback;
     private DateTimeOffset? linuxClassicRetryAt;
     private GamepadGlyphStyle? lastActiveGlyphStyle;
@@ -58,6 +56,8 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private delegate* unmanaged[Cdecl]<int> numJoysticks;
     private delegate* unmanaged[Cdecl]<int, int> isGameController;
     private delegate* unmanaged[Cdecl]<int, int> joystickGetDeviceInstanceId;
+    private delegate* unmanaged[Cdecl]<nint, nint> gameControllerGetJoystick;
+    private delegate* unmanaged[Cdecl]<nint, int> joystickInstanceId;
     private delegate* unmanaged[Cdecl]<int, nint> gameControllerOpen;
     private delegate* unmanaged[Cdecl]<nint, void> gameControllerClose;
     private delegate* unmanaged[Cdecl]<nint, int> gameControllerGetAttached;
@@ -79,6 +79,8 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             initSubSystem = (delegate* unmanaged[Cdecl]<uint, int>)NativeLibrary.GetExport(libraryHandle, "SDL_InitSubSystem");
             quitSubSystem = (delegate* unmanaged[Cdecl]<uint, void>)NativeLibrary.GetExport(libraryHandle, "SDL_QuitSubSystem");
             gameControllerUpdate = (delegate* unmanaged[Cdecl]<void>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerUpdate");
+            gameControllerGetJoystick = (delegate* unmanaged[Cdecl]<nint, nint>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerGetJoystick");
+            joystickInstanceId = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(libraryHandle, "SDL_JoystickInstanceID");
             numJoysticks = (delegate* unmanaged[Cdecl]<int>)NativeLibrary.GetExport(libraryHandle, "SDL_NumJoysticks");
             isGameController = (delegate* unmanaged[Cdecl]<int, int>)NativeLibrary.GetExport(libraryHandle, "SDL_IsGameController");
             gameControllerOpen = (delegate* unmanaged[Cdecl]<int, nint>)NativeLibrary.GetExport(libraryHandle, "SDL_GameControllerOpen");
@@ -117,8 +119,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
                 sdlFree = (delegate* unmanaged[Cdecl]<nint, void>)freeExport;
             }
 
-            // Avalonia owns the OS window rather than SDL, so allow SDL to keep polling
-            // controllers even without an active SDL window.
             if (NativeLibrary.TryGetExport(libraryHandle, "SDL_SetHint", out nint setHintExport))
             {
                 setHint = (delegate* unmanaged[Cdecl]<byte*, byte*, int>)setHintExport;
@@ -162,8 +162,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
         try
         {
-            // Pump SDL events and controller state before enumerating so hot-plugged and
-            // virtual controllers (e.g. Steam Virtual Gamepad / InputPlumber) are discovered.
             if (pumpEvents != null)
             {
                 pumpEvents();
@@ -171,11 +169,17 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
             gameControllerUpdate();
 
-            bool openedAny = SyncControllers();
-
-            if (controllers.Count == 0 && TryLinuxClassicFallback())
+            RemoveDetachedControllers();
+            bool openedAny = false;
+            long now = Environment.TickCount64;
+            if (now >= nextDiscoveryAt)
             {
-                openedAny = SyncControllers();
+                nextDiscoveryAt = now + 250;
+                openedAny = DiscoverControllers();
+                if (controllers.Count == 0 && TryLinuxClassicFallback())
+                {
+                    openedAny = DiscoverControllers();
+                }
             }
 
             if (controllers.Count == 0)
@@ -240,8 +244,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             linuxClassicRetryAt = now + TimeSpan.FromSeconds(2);
         }
 
-        // On some Linux distros (e.g. Fedora/ArmadaOS with sdl2-compat/SDL3), evdev
-        // skips virtual gamepads while classic /dev/input/js* exposes them cleanly.
         quitSubSystem(SdlInitGameController);
         SetSdlHint("SDL_JOYSTICK_LINUX_CLASSIC\0"u8, "1\0"u8);
 
@@ -269,7 +271,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             return true;
         }
 
-        // No classic joysticks either: restore default evdev mode so udev hotplug still works.
         quitSubSystem(SdlInitGameController);
         SetSdlHint("SDL_JOYSTICK_LINUX_CLASSIC\0"u8, "0\0"u8);
         initSubSystem(SdlInitGameController);
@@ -404,7 +405,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             : GamepadGlyphStyle.Xbox;
     }
 
-    private bool SyncControllers()
+    private void RemoveDetachedControllers()
     {
         for (int index = controllers.Count - 1; index >= 0; index--)
         {
@@ -422,6 +423,10 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             lastActiveGlyphStyle = null;
         }
 
+    }
+
+    private bool DiscoverControllers()
+    {
         int count = numJoysticks();
         bool openedAny = false;
 
@@ -432,9 +437,9 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
                 continue;
             }
 
-            int instanceId = joystickGetDeviceInstanceId != null ? joystickGetDeviceInstanceId(index) : index;
+            int instanceId = joystickGetDeviceInstanceId != null ? joystickGetDeviceInstanceId(index) : -1;
 
-            if (HasControllerInstance(instanceId))
+            if (instanceId >= 0 && HasControllerInstance(instanceId))
             {
                 continue;
             }
@@ -445,6 +450,16 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
                 if (handle != 0 && gameControllerGetAttached(handle) == SdlTrue)
                 {
+                    if (instanceId < 0)
+                    {
+                        instanceId = joystickInstanceId(gameControllerGetJoystick(handle));
+                        if (instanceId < 0 || HasControllerInstance(instanceId))
+                        {
+                            CloseControllerHandle(handle);
+                            continue;
+                        }
+                    }
+
                     controllers.Add(new OpenedController(instanceId, handle));
                     LogControllerInfo(handle, index, instanceId);
                     openedAny = true;
@@ -458,7 +473,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             }
             catch
             {
-                // Try the next joystick index.
             }
         }
 
@@ -538,7 +552,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             }
             catch
             {
-                // Ignore errors during close.
             }
         }
     }
@@ -566,7 +579,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             }
             catch
             {
-                // Ignore errors during shutdown.
             }
         }
 
@@ -601,8 +613,6 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
-            // Prefer the system-installed SDL2 (SONAME .0) so distro udev/hotplug integration
-            // works properly (e.g. SteamOS/ArmadaOS), falling back to a bundled libSDL2-2.0.so.
             return ["libSDL2-2.0.so.0", "libSDL2-2.0.so"];
         }
 

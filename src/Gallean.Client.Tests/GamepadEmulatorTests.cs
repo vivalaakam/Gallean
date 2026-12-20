@@ -264,7 +264,6 @@ public sealed class GamepadKeyEmulatorTests
             new GamepadKeyEvent(GamepadVirtualKeys.Start, IsUp: false)
         }));
 
-        // Releasing B while Start stays held emits Escape up only.
         IReadOnlyList<GamepadKeyEvent> stillHeldEvents = emulator.ComputeKeyEvents(
             new GamepadSnapshot(false, false, false, true, false, false, false, false, 0, 0));
         Assert.That(stillHeldEvents, Is.EqualTo(new[] { new GamepadKeyEvent(Key.Escape, IsUp: true) }));
@@ -478,7 +477,6 @@ public sealed class GamepadKeyEmulatorTests
         Assert.That(emulator.ComputeKeyEvents(holdingA, suppressPointerControlledInputs: true), Is.Empty);
         Assert.That(emulator.ComputeKeyEvents(holdingA, suppressPointerControlledInputs: false), Is.Empty);
 
-        // Once released and pressed again in menu mode, Enter fires normally.
         Assert.That(emulator.ComputeKeyEvents(Empty(), suppressPointerControlledInputs: false), Is.Empty);
         Assert.That(
             emulator.ComputeKeyEvents(holdingA, suppressPointerControlledInputs: false),
@@ -490,12 +488,10 @@ public sealed class GamepadKeyEmulatorTests
     {
         GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
 
-        // Hold L2 alone -> emits nothing.
         Assert.That(
             emulator.ComputeKeyEvents(new GamepadSnapshot(false, false, false, false, false, false, false, false, 0, 0, LeftTrigger: true)),
             Is.Empty);
 
-        // Press A, B, X, Y while holding L2 -> emits chord keys only (no Enter/Escape/Square/Triangle).
         IReadOnlyList<GamepadKeyEvent> chordA = emulator.ComputeKeyEvents(
             new GamepadSnapshot(A: true, B: false, Y: false, Start: false, false, false, false, false, 0, 0, LeftTrigger: true));
         Assert.That(chordA, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.LeftTriggerA, IsUp: false) }));
@@ -533,7 +529,6 @@ public sealed class GamepadKeyEmulatorTests
         emulator.ComputeKeyEvents(new GamepadSnapshot(false, false, false, false, false, false, false, false, 0, 0, LeftTrigger: true));
         emulator.ComputeKeyEvents(new GamepadSnapshot(false, B: true, false, false, false, false, false, false, 0, 0, LeftTrigger: true));
 
-        // Release L2 while B stays held -> only releases LeftTriggerB, must NOT fire Escape.
         IReadOnlyList<GamepadKeyEvent> events = emulator.ComputeKeyEvents(
             new GamepadSnapshot(false, B: true, false, false, false, false, false, false, 0, 0, LeftTrigger: false));
         Assert.That(events, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.LeftTriggerB, IsUp: true) }));
@@ -590,7 +585,6 @@ public sealed class GamepadKeyEmulatorTests
             new GamepadKeyEvent(GamepadVirtualKeys.RightTriggerY, IsUp: false),
         }));
 
-        // Releasing R2 while Y stays held releases RightTriggerY without emitting Triangle.
         IReadOnlyList<GamepadKeyEvent> releaseR2 = emulator.ComputeKeyEvents(
             new GamepadSnapshot(A: false, B: false, Y: true, Start: false, false, false, false, false, 0, 0, RightTrigger: false));
         Assert.That(releaseR2, Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.RightTriggerY, IsUp: true) }));
@@ -601,7 +595,6 @@ public sealed class GamepadKeyEmulatorTests
     {
         GamepadKeyEmulator emulator = new(new MutableTimeProvider(DateTimeOffset.UtcNow));
 
-        // L2 in world mode: holding L2 emits nothing; pressing X/Y/B emits LeftTriggerX/Y/B (no Square/Triangle/Escape).
         Assert.That(
             emulator.ComputeKeyEvents(new GamepadSnapshot(false, false, false, false, false, false, false, false, 0, 0, LeftTrigger: true), suppressPointerControlledInputs: true),
             Is.Empty);
@@ -626,14 +619,12 @@ public sealed class GamepadKeyEmulatorTests
                 new GamepadKeyEvent(GamepadVirtualKeys.LeftTriggerY, IsUp: true),
             }));
 
-        // Release L2 while B stays held: releases LeftTriggerB without emitting Escape.
         Assert.That(
             emulator.ComputeKeyEvents(new GamepadSnapshot(false, B: true, false, false, false, false, false, false, 0, 0, LeftTrigger: false), suppressPointerControlledInputs: true),
             Is.EqualTo(new[] { new GamepadKeyEvent(GamepadVirtualKeys.LeftTriggerB, IsUp: true) }));
 
         emulator.ComputeKeyEvents(Empty(), suppressPointerControlledInputs: true);
 
-        // R2 in world mode emits RightTriggerA/B/X/Y without Enter/Escape/Square/Triangle.
         Assert.That(
             emulator.ComputeKeyEvents(new GamepadSnapshot(false, false, false, false, false, false, false, false, 0, 0, RightTrigger: true), suppressPointerControlledInputs: true),
             Is.Empty);

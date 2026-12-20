@@ -2977,26 +2977,22 @@ public sealed class GameViewModelTests
             gameViewModel.ShowScreen(mainMenu);
             Dispatcher.UIThread.RunJobs();
 
-            // 1. Command+W opens ExitPromptViewModel.
             window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Meta);
             Dispatcher.UIThread.RunJobs();
 
             ExitPromptViewModel exitPrompt = Assert.IsOfType<ExitPromptViewModel>(gameViewModel.TopScreen);
             Assert.That(gameViewModel.Screens.OfType<ExitPromptViewModel>().Count(), Is.EqualTo(1));
 
-            // 2. Pressing Command+W again does not stack a duplicate ExitPromptViewModel.
             window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Meta);
             Dispatcher.UIThread.RunJobs();
 
             Assert.That(gameViewModel.TopScreen, Is.SameAs(exitPrompt));
             Assert.That(gameViewModel.Screens.OfType<ExitPromptViewModel>().Count(), Is.EqualTo(1));
 
-            // 3. Cancel closes ExitPromptViewModel and returns to the previous screen.
             exitPrompt.CloseCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
             Assert.That(gameViewModel.TopScreen, Is.SameAs(mainMenu));
 
-            // 4. Non-Latin layout (PhysicalKey.W with Key.None + Meta) also opens ExitPromptViewModel.
             KeyEventArgs nonLatinArgs = new()
             {
                 RoutedEvent = InputElement.KeyDownEvent,
@@ -3011,7 +3007,6 @@ public sealed class GameViewModelTests
             Assert.That(nonLatinArgs.Handled, Is.True);
             ExitPromptViewModel secondPrompt = Assert.IsOfType<ExitPromptViewModel>(gameViewModel.TopScreen);
 
-            // 5. Confirming Exit runs ExitCommand cleanly.
             await secondPrompt.ExitCommand.ExecuteAsync(null);
         }
         finally

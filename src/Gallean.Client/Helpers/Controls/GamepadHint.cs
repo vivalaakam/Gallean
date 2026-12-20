@@ -5,10 +5,6 @@ using Avalonia.Media.Immutable;
 
 namespace Gallean.Client;
 
-/// <summary>
-/// Displays gamepad button icons (or a chord such as L2 + A) when a gamepad is connected,
-/// adapting glyphs automatically to the connected controller's layout (Xbox vs PlayStation).
-/// </summary>
 internal sealed partial class GamepadHint : Control
 {
     private const double ChordSpacing = 3.0;

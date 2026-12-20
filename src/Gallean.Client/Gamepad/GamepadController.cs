@@ -7,11 +7,6 @@ using Avalonia.VisualTree;
 
 namespace Gallean.Client;
 
-/// <summary>
-/// Listens to a gamepad and emits its actions as synthetic keyboard events on the
-/// focused element (falling back to the window), letting the existing hotkey and
-/// focus-navigation pipeline handle them.
-/// </summary>
 internal sealed class GamepadController : IDisposable
 {
     private readonly TopLevel window;

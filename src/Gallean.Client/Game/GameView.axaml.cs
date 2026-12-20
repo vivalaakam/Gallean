@@ -561,10 +561,7 @@ internal sealed partial class GameView : Window
     }
 
     /// <summary>
-    /// Focuses the explicitly designated initial control (via <see cref="GamepadFocus.IsInitialProperty"/>)
-    /// or the first visible, enabled, tab-stop focusable control inside the given screen root.
     /// Falls back to the root itself when the screen has no focusable descendants.
-    /// Returns <see langword="true"/> if a descendant was focused, or <see langword="false"/> on fallback.
     /// </summary>
     internal static bool FocusFirstFocusable(Visual? root)
     {

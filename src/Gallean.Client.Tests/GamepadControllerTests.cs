@@ -462,7 +462,6 @@ public sealed class GamepadControllerTests
         combo.Focus();
         combo.IsDropDownOpen = true;
 
-        // Connected idle gamepad must not steal focus out of the open ComboBox popup.
         reader.Snapshot = Snapshot();
         await SkipFramesAsync(10);
 
@@ -532,7 +531,6 @@ public sealed class GamepadControllerTests
         await TapAsync(reader, Snapshot(dpadLeft: true));
         await WaitUntilAsync(() => configuration.LordFaceVariant == 0, "DPadLeft did not step back portrait.");
 
-        // Turning backward from the first variant wraps around to the last one.
         await TapAsync(reader, Snapshot(dpadLeft: true));
         await WaitUntilAsync(() => configuration.LordFaceVariant == 3, "DPadLeft did not wrap portrait to last variant.");
 
@@ -580,7 +578,6 @@ public sealed class GamepadControllerTests
 
         Assert.That(configuration.SelectedDifficulty, Is.EqualTo(WorldDifficulty.Average));
 
-        // Average -> Hard -> VeryHard -> Easy (wraps around at the end).
         for (int press = 0; press < 3; press++)
         {
             await TapAsync(reader, Snapshot(dpadRight: true));
@@ -596,7 +593,6 @@ public sealed class GamepadControllerTests
         using Sandbox sb = Sandbox.Create();
         (GameView window, GameViewModel gameViewModel, FakeGamepadStateReader reader) = CreateHarness(sb);
 
-        // A single human race enables leader importing.
         ShowScenarioConfiguration(gameViewModel, singleHumanRace: true);
 
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<ScenarioConfigurationScreenView>().Any());
@@ -606,7 +602,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => gameViewModel.TopScreen is LeaderImportScreenViewModel);
         Assert.That(gameViewModel.TopScreen, Is.InstanceOf<LeaderImportScreenViewModel>());
 
-        // The circle button cancels the import window and returns to the lord screen.
         await WaitUntilAsync(() => window.FocusManager?.GetFocusedElement() is not null);
 
         await TapAsync(reader, Snapshot(b: true));
@@ -627,7 +622,6 @@ public sealed class GamepadControllerTests
 
         Assert.That(configuration.IsLastPlayer, Is.False);
 
-        // Focus a non-button control so A confirms the screen instead of activating a button.
         ComboBox difficultyCombo = FindComboBox(window, configuration.Difficulties);
         difficultyCombo.Focus();
         await WaitUntilAsync(() => window.FocusManager?.GetFocusedElement() == difficultyCombo);
@@ -644,8 +638,6 @@ public sealed class GamepadControllerTests
         using Sandbox sb = Sandbox.Create();
         (GameView window, GameViewModel gameViewModel, FakeGamepadStateReader reader) = CreateHarness(sb);
 
-        // An unknown scenario id makes the game start fail fast; the error screen proves that
-        // the A button reached StartGameCommand.
         ScenarioConfigurationScreenViewModel configuration = ShowScenarioConfiguration(
             gameViewModel, singleHumanRace: true, scenarioId: "S000SC0000");
 
@@ -681,9 +673,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.FocusManager?.GetFocusedElement() is ListBoxItem);
         await SkipFramesAsync(10);
 
-        // Focus the top row's player type selector and push up: there is nothing above it on
-        // the race screen, so focus must stay put instead of jumping to the scenario list that
-        // is still stacked underneath (whose focus adorner would show through as a ghost row).
         RaceSelectScreenView raceView = window.GetVisualDescendants().OfType<RaceSelectScreenView>().First();
         ComboBox playerType = raceView.GetVisualDescendants().OfType<ComboBox>().First();
         playerType.Focus();
@@ -866,19 +855,15 @@ public sealed class GamepadControllerTests
 
         Assert.That(world.StackItems.All(item => !item.IsSelected), Is.True);
 
-        // First R1 press selects the first available hero (Alpha).
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "R1 did not select the first available hero.");
 
-        // Second R1 press skips the exhausted hero and selects Bravo.
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Bravo")).IsSelected, "R1 did not switch to the next active hero.");
 
-        // Third R1 press wraps back to Alpha.
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "R1 did not wrap back to the first active hero.");
 
-        // L1 cycles backwards from Alpha to Bravo.
         await TapAsync(reader, Snapshot(leftShoulder: true));
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Bravo")).IsSelected, "L1 did not select the previous active hero.");
     }
@@ -889,24 +874,20 @@ public sealed class GamepadControllerTests
         using Sandbox sb = Sandbox.Create();
         (GameView window, _, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) = await CreateWorldHarnessAsync(sb);
 
-        // Center the camera on Alpha (12, 12) so the default virtual cursor at screen center lands directly on Alpha.
         WorldPosition alphaTile = new(12, 12);
         worldView.Camera.LookAt(WorldTransform.ToWorldPoint(alphaTile));
         await SkipFramesAsync(2);
 
         Assert.That(world.StackItems.All(item => !item.IsSelected), Is.True);
 
-        // Pressing A clicks the tile under the cursor, selecting Alpha.
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsSelected, "A button did not select the hero under the cursor.");
 
-        // Move the virtual cursor away from Alpha with the left stick onto a neighboring tile.
         reader.Snapshot = Snapshot(stickX: 32767);
         await WaitUntilAsync(() => world.RenderRequest.Cursor.HoverTile is { } hovered && hovered != alphaTile, "Left stick did not move cursor to a neighboring tile.");
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
 
-        // Pressing A again clicks that tile and builds a move path (without finishing the stack as Enter would).
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => world.RenderRequest.Cursor.Path is not null, "A button did not set a move path on the clicked tile.");
         Assert.That(world.StackItems.First(i => i.StackId == new WorldStackId("Alpha")).IsFinished, Is.False);
@@ -924,7 +905,6 @@ public sealed class GamepadControllerTests
         Point? buttonCenter = capitalButton.TranslatePoint(new Point(capitalButton.Bounds.Width / 2.0, capitalButton.Bounds.Height / 2.0), window);
         Assert.That(buttonCenter, Is.Not.Null);
 
-        // Start from a known mouse location near the Capital button, then nudge with the right stick and click with A.
         window.MouseMove(buttonCenter!.Value);
         await SkipFramesAsync(2);
 
@@ -961,7 +941,6 @@ public sealed class GamepadControllerTests
         worldView.Camera.LookAt(WorldTransform.ToWorldPoint(alphaTile));
         await SkipFramesAsync(2);
 
-        // Open a modal screen on top of World and hold A there.
         ExitPromptViewModel prompt = new(gameViewModel);
         gameViewModel.OpenScreen(prompt);
         await SkipFramesAsync(2);
@@ -969,7 +948,6 @@ public sealed class GamepadControllerTests
         reader.Snapshot = Snapshot(a: true);
         await WaitForPollAsync(reader);
 
-        // Close the modal while A is still held — returning to World must not click the map.
         gameViewModel.CloseScreen(prompt);
         await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, world));
         await WaitForPollAsync(reader);
@@ -977,7 +955,6 @@ public sealed class GamepadControllerTests
 
         Assert.That(world.StackItems.All(item => !item.IsSelected), Is.True, "Holding A across a screen transition should not click the map.");
 
-        // Releasing and pressing A fresh clicks normally.
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
         await TapAsync(reader, Snapshot(a: true));
@@ -1054,15 +1031,12 @@ public sealed class GamepadControllerTests
         Assert.That(management.Tabs.Count, Is.GreaterThanOrEqualTo(3));
         Assert.That(management.SelectedTab, Is.SameAs(management.Tabs[0]));
 
-        // R1 advances to the next tab.
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => ReferenceEquals(management.SelectedTab, management.Tabs[1]), "R1 did not switch to the next tab.");
 
-        // L1 steps back to the previous tab.
         await TapAsync(reader, Snapshot(leftShoulder: true));
         await WaitUntilAsync(() => ReferenceEquals(management.SelectedTab, management.Tabs[0]), "L1 did not switch to the previous tab.");
 
-        // L1 from the first tab wraps around to the last tab.
         await TapAsync(reader, Snapshot(leftShoulder: true));
         await WaitUntilAsync(() => ReferenceEquals(management.SelectedTab, management.Tabs[^1]), "L1 did not wrap around to the last tab.");
     }
@@ -1203,7 +1177,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
         CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
 
-        // Connect a PlayStation controller so gamepad icon hints become visible.
         reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -1218,7 +1191,6 @@ public sealed class GamepadControllerTests
             .OfType<Button>()
             .First(button => button.DataContext is UnitGridSlotViewModel slot && slot.UnitId == deadSoldier.Id);
 
-        // Focus the wounded upgradable soldier and hold L2: Heal, Dismiss, Lock are enabled; Resurrect is disabled.
         woundedSlotButton.Focus();
         await SkipFramesAsync(2);
 
@@ -1231,7 +1203,6 @@ public sealed class GamepadControllerTests
         Assert.That(cityView.DismissButton.IsEnabled, Is.True);
         Assert.That(cityView.LockTypeButton.IsEnabled, Is.True);
 
-        // Pressing L2 + B (Resurrect, disabled) does nothing and does NOT close the city screen.
         reader.Snapshot = Snapshot(b: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
@@ -1239,7 +1210,6 @@ public sealed class GamepadControllerTests
         await SkipFramesAsync(2);
         Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
 
-        // Pressing L2 + A heals the wounded soldier and disables Heal afterward.
         reader.Snapshot = Snapshot(a: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
@@ -1247,7 +1217,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => !cityView.HealButton.IsEnabled, "L2 + A did not heal the wounded unit.");
         Assert.That(session.World.State.Stacks[stack.Id].Units.GetUnits().First(u => u.Unit.Id == woundedSoldier.Id).Unit.Hitpoints, Is.EqualTo(100));
 
-        // Pressing L2 + Y opens the Lock unit type confirmation; confirming locks the unit type.
         reader.Snapshot = Snapshot(y: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + Y did not open Lock unit type prompt.");
@@ -1258,14 +1227,12 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Lock prompt did not return to city.");
         await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units.GetUnits().First(u => u.Unit.Id == woundedSoldier.Id).Unit.IsTypeLocked, "Unit type was not locked.");
 
-        // After locking the soldier's type and holding L2, LockTypeButton disables for this unit.
         woundedSlotButton.Focus();
         reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
         Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
 
-        // Focus the dead soldier in garrison with L2 held: Resurrect and Dismiss are enabled; Heal is disabled.
         deadSlotButton.Focus();
         await SkipFramesAsync(2);
 
@@ -1273,7 +1240,6 @@ public sealed class GamepadControllerTests
         Assert.That(cityView.ResurrectButton.IsEnabled, Is.True);
         Assert.That(cityView.DismissButton.IsEnabled, Is.True);
 
-        // Pressing L2 + B resurrects the dead soldier.
         reader.Snapshot = Snapshot(leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(b: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
@@ -1282,7 +1248,6 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison.GetUnits().First(u => u.Unit.Id == deadSoldier.Id).Unit.Hitpoints > 0, "L2 + B did not resurrect the dead unit.");
 
-        // Pressing L2 + X opens the Dismiss confirmation; confirming dismisses the soldier.
         reader.Snapshot = Snapshot(x: true, leftTrigger: true, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + X did not open Dismiss prompt.");
@@ -1458,7 +1423,6 @@ public sealed class GamepadControllerTests
                                  ReferenceEquals(slot.Grid, grid) &&
                                  slot.Position == position);
 
-        // 1. Press A on soldierA to select it; press B to deselect without closing the city screen.
         FindSlotButton(cityTab.StackGrid, GridPosition.FrontCenter).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));
@@ -1472,7 +1436,6 @@ public sealed class GamepadControllerTests
             Is.InstanceOf<UnitGridSlotViewModel>().With.Property(nameof(UnitGridSlotViewModel.UnitId)).EqualTo(soldierA.Id),
             "Focus should stay on soldierA after clearing selection.");
 
-        // 2. Select soldierA with A, then press A on an empty party slot to move it there; focus must stay on soldierA.
         FindSlotButton(cityTab.StackGrid, GridPosition.FrontCenter).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));
@@ -1490,7 +1453,6 @@ public sealed class GamepadControllerTests
                   focusedSlot.UnitId == soldierA.Id,
             "Focus did not remain on the moved unit after moving and clearing selection.");
 
-        // 3. Select soldierA, then press A on occupied garrison slot (soldierB) to swap them.
         FindSlotButton(cityTab.StackGrid, GridPosition.BackTop).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));
@@ -1504,7 +1466,6 @@ public sealed class GamepadControllerTests
                   session.World.State.Stacks[stack.Id].Units[GridPosition.BackTop]?.Id == soldierB.Id,
             "Selecting occupied target slot did not swap units across party and garrison.");
 
-        // 4. Select soldierB in party, then press A on an empty garrison slot to transfer it (must not open unit purchase).
         FindSlotButton(cityTab.StackGrid, GridPosition.BackTop).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));
@@ -1516,7 +1477,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => session.World.State.Fortifications[capital.Id].Garrison[GridPosition.FrontTop]?.Id == soldierB.Id, "Selected unit did not transfer to empty garrison slot.");
         Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
 
-        // 5. Leader can reposition within party, but CANNOT move to garrison (and garrison slots are not highlighted).
         FindSlotButton(cityTab.StackGrid, GridPosition.FrontBottom).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));
@@ -1534,7 +1494,6 @@ public sealed class GamepadControllerTests
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => session.World.State.Stacks[stack.Id].Units[GridPosition.FrontTop]?.Id == leader.Id, "Leader did not reposition within party.");
 
-        // 6. Capital guardian can reposition within garrison, but CANNOT move to party (and party slots are not highlighted).
         FindSlotButton(cityTab.GarrisonGrid, GridPosition.FrontCenter).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));
@@ -1558,7 +1517,6 @@ public sealed class GamepadControllerTests
                   focusedSlot.UnitId == guardian.Id,
             "Focus did not stay on guardian after repositioning.");
 
-        // 7. When no units in any squad can be healed or resurrected (and focus is not on a unit), those buttons stay disabled.
         cityView.DismissButton.Focus();
         await SkipFramesAsync(2);
         Assert.That(cityView.HealButton.IsEnabled, Is.False);
@@ -1699,21 +1657,18 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
         CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
 
-        // Focusing HealButton: Heal and Resurrect are enabled (valid targets exist), Lock is disabled (no upgradable unit).
         cityView.HealButton.Focus();
         await SkipFramesAsync(2);
         Assert.That(cityView.HealButton.IsEnabled, Is.True);
         Assert.That(cityView.ResurrectButton.IsEnabled, Is.True);
         Assert.That(cityView.LockTypeButton.IsEnabled, Is.False);
 
-        // Pressing A on HealButton immediately focuses the first healable unit (woundedSoldier).
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => (window.FocusManager?.GetFocusedElement() as Button)?.DataContext is UnitGridSlotViewModel focused &&
                   focused.UnitId == woundedSoldier.Id,
             "Clicking Heal button did not focus the first healable unit.");
 
-        // Pressing B cancels targeting; focusing ResurrectButton and pressing A focuses the dead unit.
         await TapAsync(reader, Snapshot(b: true));
         await SkipFramesAsync(2);
 
@@ -1853,7 +1808,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not attach.");
         CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
 
-        // 1. L2 + Left transfers all inventory items from City -> Party.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(dpadLeft: true, leftTrigger: true);
@@ -1866,7 +1820,6 @@ public sealed class GamepadControllerTests
                   session.World.State.Stacks[stack.Id].Inventory.Items.Length == 2,
             "L2 + Left did not transfer all inventory from city to party.");
 
-        // 2. L2 + Right transfers all inventory items from Party -> City.
         reader.Snapshot = Snapshot(dpadRight: true, leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot();
@@ -1877,7 +1830,6 @@ public sealed class GamepadControllerTests
                   session.World.State.Fortifications[capital.Id].Inventory.Items.Length == 2,
             "L2 + Right did not transfer all inventory from party to city.");
 
-        // 3. R2 + Triangle (Y) auto-fits the party (pulls garrisonSoldier into stack).
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -1892,7 +1844,6 @@ public sealed class GamepadControllerTests
             () => session.World.State.Stacks[stack.Id].Units.GetUnits().Any(u => u.Unit.Id == garrisonSoldier.Id),
             "R2 + Triangle did not auto-fit the party.");
 
-        // 4. R2 + Cross (A) does NOTHING while a leader is already in the city.
         reader.Snapshot = Snapshot(a: true, rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true);
@@ -1900,7 +1851,6 @@ public sealed class GamepadControllerTests
         await SkipFramesAsync(2);
         Assert.That(gameViewModel.TopScreen, Is.SameAs(management), "R2 + Cross should not open leader hire while a leader is already in the city.");
 
-        // 5. R2 + Circle (B) exits the party from the city and closes the management screen.
         reader.Snapshot = Snapshot(b: true, rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true);
@@ -1910,7 +1860,6 @@ public sealed class GamepadControllerTests
             () => session.World.State.Stacks[stack.Id].Position != capital.Entrance,
             "R2 + Circle did not exit the party from the city.");
 
-        // 6. Reopen the city (now without a leader) and press R2 + Cross (A) to open Hire Leader.
         ManagementScreenViewModel managementWithoutLeader = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
         gameViewModel.ShowScreen(managementWithoutLeader);
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "CityTabView did not reattach.");
@@ -1999,7 +1948,6 @@ public sealed class GamepadControllerTests
         session.World.DispatchCommand(new WorldStartGameCommand());
         GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
 
-        // Start disconnected (keyboard/mouse mode).
         reader.Snapshot = null;
         window.Show();
 
@@ -2012,7 +1960,6 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 
-        // Keyboard/mouse mode: Q/E keycaps visible, L1/R1 hints collapsed.
         Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.True);
         Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.True);
         Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.False);
@@ -2020,7 +1967,6 @@ public sealed class GamepadControllerTests
         Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
         Assert.That(managementView.NextTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
 
-        // Connect PlayStation gamepad: Q/E hidden, L1/R1 shoulder icons shown.
         reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -2039,7 +1985,6 @@ public sealed class GamepadControllerTests
             GamepadHint.ResolveMoniker(managementView.NextTabGamepadHint.Button, GamepadScope.GetGlyphStyle(managementView.NextTabGamepadHint)),
             Is.EqualTo(IconMoniker.GamepadR1));
 
-        // Switch to Xbox gamepad: LB/RB icons resolved.
         reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.Xbox);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -2051,7 +1996,6 @@ public sealed class GamepadControllerTests
             GamepadHint.ResolveMoniker(managementView.NextTabGamepadHint.Button, GamepadScope.GetGlyphStyle(managementView.NextTabGamepadHint)),
             Is.EqualTo(IconMoniker.GamepadRB));
 
-        // Disconnect gamepad: Q/E keycaps restored.
         reader.Snapshot = null;
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -2146,7 +2090,6 @@ public sealed class GamepadControllerTests
         ManagementScreenView managementView = window.GetVisualDescendants().OfType<ManagementScreenView>().First();
         CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
 
-        // Top bar buttons must never be focusable.
         Assert.That(managementView.PreviousTabButton.Focusable, Is.False);
         Assert.That(managementView.NextTabButton.Focusable, Is.False);
         foreach (Button tabButton in managementView.TabStrip.GetVisualDescendants().OfType<Button>())
@@ -2154,7 +2097,6 @@ public sealed class GamepadControllerTests
             Assert.That(tabButton.Focusable, Is.False);
         }
 
-        // Focus a top-row slot in CityTabView and press D-pad Up repeatedly: focus must stay inside CityTabView.
         Button topSlot = cityView.GetVisualDescendants()
             .OfType<Button>()
             .First(b => b.DataContext is UnitGridSlotViewModel slot && slot.Position == GridPosition.FrontTop && b.IsEffectivelyVisible);
@@ -2269,7 +2211,6 @@ public sealed class GamepadControllerTests
         CityTabView cityView = window.GetVisualDescendants().OfType<CityTabView>().First();
         CityTabViewModel cityTab = (CityTabViewModel)cityView.DataContext!;
 
-        // Open purchase dialog for BackBottom garrison slot.
         UnitGridSlotViewModel emptySlot = cityTab.GarrisonGrid.Slots.First(s => s.Position == GridPosition.BackBottom);
         await ((IUnitGridSelectionProvider)cityTab).InvokeEmptySlotAsync(emptySlot.Reference);
 
@@ -2277,7 +2218,6 @@ public sealed class GamepadControllerTests
         UnitPurchaseViewModel purchaseVm = (UnitPurchaseViewModel)gameViewModel.TopScreen!;
         await purchaseVm.PurchaseAsync(purchaseVm.Options[0]);
 
-        // After purchasing, UnitPurchaseViewModel closes and focus lands on the newly purchased unit at BackBottom.
         await WaitUntilAsync(
             () => gameViewModel.TopScreen == management &&
                   window.FocusManager?.GetFocusedElement() is Button { DataContext: UnitGridSlotViewModel focused } &&
@@ -2294,7 +2234,6 @@ public sealed class GamepadControllerTests
         (GameView window, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) =
             await CreateWorldHarnessAsync(sb, includeCapital: true, adjacentStacks: true);
 
-        // 1. L2 + Square (X) opens Capital.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, x: true);
@@ -2308,7 +2247,6 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Capital.");
 
-        // 2. L2 + Triangle (Y) opens Spellbook.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, y: true);
@@ -2322,7 +2260,6 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Spellbook.");
 
-        // 3. L2 + Circle (B) opens Quest (Journal) without triggering Escape.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, b: true);
@@ -2336,12 +2273,10 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Quest.");
 
-        // 4. Select Alpha (which is adjacent to Exhausted at (13, 12) and has movement points).
         WorldStackId alphaId = new("Alpha");
         world.SelectStackItemCommand.Execute(alphaId);
         await WaitUntilAsync(() => world.StackItems.First(i => i.StackId == alphaId).IsSelected, "Alpha was not selected.");
 
-        // 5. R2 + Triangle (Y) inspects the selected hero.
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true, y: true);
@@ -2355,7 +2290,6 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Inspect.");
 
-        // 6. R2 + Square (X) opens Exchange with the adjacent friendly hero.
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true, x: true);
@@ -2369,7 +2303,6 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == world, "Did not return to world screen after closing Exchange.");
 
-        // 7. R2 + Cross (A) continues plotted path without firing a synthetic pointer click.
         WorldPosition initialPos = world.GameModel.Snapshot.WorldState.Stacks[alphaId].Position;
         WorldPosition targetPos = new(initialPos.X - 1, initialPos.Y);
         await world.HandleMapClickAsync(targetPos, null, 1);
@@ -2394,7 +2327,6 @@ public sealed class GamepadControllerTests
             "R2 + Cross did not continue hero movement along plotted path.");
         Assert.That(worldPointerClicks, Is.EqualTo(0), "R2 + Cross should not fire a synthetic left mouse click.");
 
-        // 8. R2 + Circle (B) marks the hero Done and advances to Bravo (without opening GameMenu).
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true, b: true);
@@ -2496,7 +2428,6 @@ public sealed class GamepadControllerTests
 
         window.Show();
 
-        // 1. In Capital: R2 + Square does NOT open upgrade prompt.
         ManagementScreenViewModel capitalScreen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
         gameViewModel.ShowScreen(capitalScreen);
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<CityTabView>().Any(), "Capital CityTabView did not attach.");
@@ -2511,7 +2442,6 @@ public sealed class GamepadControllerTests
 
         Assert.That(gameViewModel.TopScreen, Is.SameAs(capitalScreen), "R2 + Square should not trigger upgrade in Capital.");
 
-        // 2. In regular City: R2 + Square opens upgrade ConfirmPromptViewModel.
         ManagementScreenViewModel cityScreen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, city.Id);
         gameViewModel.ShowScreen(cityScreen);
         await WaitUntilAsync(
@@ -2604,7 +2534,6 @@ public sealed class GamepadControllerTests
             .AddUnit(guardianDef)
             .Build();
 
-        // Capital has both a regular soldier (at FrontTop) and the Capital Guardian (at BackBottom).
         WorldCapital capital = TestHelpers.SimpleCapital(
             new WorldFortificationId("cap"),
             player.Id,
@@ -2614,7 +2543,6 @@ public sealed class GamepadControllerTests
                 .Place(guardian, GridPosition.BackBottom, false)
                 .Build());
 
-        // Visiting stack has a regular soldier at FrontTop and the hero (leader) at BackBottom.
         WorldStack stack = TestHelpers.SimpleStack(
             new WorldStackId("stack"),
             player.Id,
@@ -2622,7 +2550,6 @@ public sealed class GamepadControllerTests
             TestHelpers.StackUnitGrid(defs, [(partySoldier, GridPosition.FrontTop), (leader, GridPosition.BackBottom)]),
             movementPoints: 20);
 
-        // Regular city has no visiting hero and no guardian, only a defender at BackCenter.
         WorldCityDefinition cityDef = TestHelpers.SimpleCityDefinition(
             new WorldCityDefinitionId(WorldRace.Human, 2),
             WorldResourceSet.Empty);
@@ -2654,7 +2581,6 @@ public sealed class GamepadControllerTests
 
         window.Show();
 
-        // 1. Capital WITH visiting hero -> focus lands on the hero (leader at BackBottom), not partySoldier at FrontTop.
         ManagementScreenViewModel capitalWithHero = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
         gameViewModel.ShowScreen(capitalWithHero);
 
@@ -2663,7 +2589,6 @@ public sealed class GamepadControllerTests
                   focused.UnitId == leader.Id,
             "Initial city focus did not land on the visiting hero.");
 
-        // 2. Exit the hero from the capital, then reopen Capital -> focus lands on the Capital Guardian (not capitalSoldier).
         ((CityTabViewModel)capitalWithHero.SelectedTab!).ExitStackCommand.Execute(null);
         await WaitUntilAsync(
             () => gameModel.Snapshot.WorldState.Stacks[stack.Id].Position != capital.Entrance,
@@ -2676,7 +2601,6 @@ public sealed class GamepadControllerTests
                   focused.UnitId == guardian.Id,
             "Initial capital focus without hero did not land on the capital guardian.");
 
-        // 3. Regular city without hero or guardian -> focus lands on the garrison defender.
         ManagementScreenViewModel regularCity = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, city.Id);
         gameViewModel.ShowScreen(regularCity);
 
@@ -2693,7 +2617,6 @@ public sealed class GamepadControllerTests
         (_, GameViewModel gameViewModel, WorldScreenViewModel world, WorldScreenView worldView, FakeGamepadStateReader reader) =
             await CreateWorldHarnessAsync(sb, includeCapital: true);
 
-        // Center camera on Alpha (12, 12) so the virtual cursor at screen center rests on Alpha.
         WorldPosition alphaTile = new(12, 12);
         worldView.Camera.LookAt(WorldTransform.ToWorldPoint(alphaTile));
         await SkipFramesAsync(2);
@@ -2701,7 +2624,6 @@ public sealed class GamepadControllerTests
         Assert.That(world.PositionInfo, Is.Null);
         Assert.That(worldView.PositionInfoPopup.IsOpen, Is.False);
 
-        // Holding Triangle (Y) behaves like right mouse button down: shows object info popup.
         reader.Snapshot = Snapshot(y: true);
         await WaitForPollAsync(reader);
 
@@ -2709,7 +2631,6 @@ public sealed class GamepadControllerTests
             () => world.PositionInfo is WorldStackInfoViewModel && worldView.PositionInfoPopup.IsOpen,
             "Holding Triangle did not show object info popup on the world map.");
 
-        // Releasing Triangle behaves like right mouse button up: hides object info popup.
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
 
@@ -2717,7 +2638,6 @@ public sealed class GamepadControllerTests
             () => world.PositionInfo is null && !worldView.PositionInfoPopup.IsOpen,
             "Releasing Triangle did not hide object info popup on the world map.");
 
-        // Holding L2 + Triangle opens Spellbook and does NOT trigger right-click object info.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, y: true);
@@ -2872,7 +2792,6 @@ public sealed class GamepadControllerTests
         await SkipFramesAsync(2);
         Assert.That(gameViewModel.TopScreen, Is.SameAs(battleVm), (gameViewModel.TopScreen as ErrorScreenViewModel)?.Message ?? gameViewModel.TopScreen?.GetType().Name);
 
-        // Complete side-switch animation after UpdateSidesAsync finishes setting Positions.
         bool sideSwitchTriggered = false;
         battleVm.PropertyChanged += (_, e) =>
         {
@@ -2889,7 +2808,6 @@ public sealed class GamepadControllerTests
             }
         };
 
-        // 1. L2 + Circle (B) opens battle log.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, b: true);
@@ -2901,7 +2819,6 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after closing log.");
 
-        // 2. L2 + Cross (A) switches sides.
         BattlePosition initialBattlePosition = gameViewModel.Settings.BattlePosition;
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
@@ -2914,7 +2831,6 @@ public sealed class GamepadControllerTests
             () => sideSwitchTriggered && gameViewModel.Settings.BattlePosition != initialBattlePosition && battleVm.SideSwitchState is null,
             "L2 + Cross did not switch battle sides.");
 
-        // 3. L2 + Triangle (Y) opens instant resolve confirmation.
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(leftTrigger: true, y: true);
@@ -2926,7 +2842,6 @@ public sealed class GamepadControllerTests
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after canceling instant resolve.");
 
-        // 4. R2 + Triangle (Y) makes leader Wait -> turn passes to ally.
         Assert.That(gameModel.Snapshot.BattleState!.CurrentUnitId, Is.EqualTo(leaderId));
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
@@ -2943,7 +2858,6 @@ public sealed class GamepadControllerTests
             },
             "R2 + Triangle did not execute Wait.");
 
-        // 5. R2 + Square (X) makes ally Defend -> turn passes to ally2.
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true, x: true);
@@ -2959,7 +2873,6 @@ public sealed class GamepadControllerTests
             },
             "R2 + Square did not execute Defend.");
 
-        // 6. R2 + Circle (B) makes ally2 Skip -> AI enemy acts, then turn returns to waiting leader.
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true, b: true);
@@ -2979,7 +2892,6 @@ public sealed class GamepadControllerTests
             },
             "R2 + Circle did not execute Skip.");
 
-        // 7. R2 + Cross (A) makes leader Retreat.
         reader.Snapshot = Snapshot(rightTrigger: true);
         await WaitForPollAsync(reader);
         reader.Snapshot = Snapshot(rightTrigger: true, a: true);
@@ -2995,7 +2907,6 @@ public sealed class GamepadControllerTests
             },
             "R2 + Cross did not execute Retreat.");
 
-        // 8. L2 + Square (X) toggles auto-battle on and off.
         Assert.That(battleVm.IsAutoBattle, Is.False);
         reader.Snapshot = Snapshot(leftTrigger: true);
         await WaitForPollAsync(reader);
@@ -3160,25 +3071,21 @@ public sealed class GamepadControllerTests
         battleView.Battlefield.IsVisible = false;
         await WaitForPollAsync(reader);
 
-        // 1. Archer's turn: cursor automatically targets enemy1 (Defender FrontTop), never an ally.
         await WaitUntilAsync(
             () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Defender, GridPosition.FrontTop),
             "Archer's initial gamepad target should be enemy1 (Defender FrontTop).");
         Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(enemy1Id));
 
-        // Pressing Left (toward allies) must NOT move selection onto an ally.
         await TapAsync(reader, Snapshot(dpadLeft: true));
         await SkipFramesAsync(2);
         Assert.That(battleVm.SelectedTargetTile, Is.EqualTo(new BattleGridTile(BattleSide.Defender, GridPosition.FrontTop)));
 
-        // Pressing Down moves selection to enemy2 (Defender FrontBottom).
         await TapAsync(reader, Snapshot(dpadDown: true));
         await WaitUntilAsync(
             () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Defender, GridPosition.FrontBottom),
             "D-pad Down did not move selection to enemy2.");
         Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(enemy2Id));
 
-        // Pressing Cross (A) attacks enemy2 and passes turn to cleric.
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () =>
@@ -3190,25 +3097,21 @@ public sealed class GamepadControllerTests
         Assert.That(gameModel.Snapshot.BattleState!.GetUnit(enemy2Id).Hitpoints, Is.EqualTo(85));
         Assert.That(gameModel.Snapshot.BattleState!.GetUnit(enemy1Id).Hitpoints, Is.EqualTo(100));
 
-        // 2. Cleric's turn (healer): cursor automatically targets wounded ally (archer at Attacker FrontTop), never enemies.
         await WaitUntilAsync(
             () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Attacker, GridPosition.FrontTop),
             "Cleric's initial gamepad target should be wounded archer (Attacker FrontTop).");
         Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(archerId));
 
-        // Pressing Right (toward enemies) must NOT move selection onto an enemy.
         await TapAsync(reader, Snapshot(dpadRight: true));
         await SkipFramesAsync(2);
         Assert.That(battleVm.SelectedTargetTile, Is.EqualTo(new BattleGridTile(BattleSide.Attacker, GridPosition.FrontTop)));
 
-        // Pressing Down moves selection to wounded ally (Attacker FrontBottom), skipping full-HP cleric.
         await TapAsync(reader, Snapshot(dpadDown: true));
         await WaitUntilAsync(
             () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Attacker, GridPosition.FrontBottom),
             "D-pad Down did not move healer selection to wounded ally.");
         Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(allyId));
 
-        // Pressing Cross (A) heals ally (40 -> 70 HP).
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () =>
@@ -3347,7 +3250,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<BuildingTabView>().Any(), "BuildingTabView did not attach.");
         BuildingTabView buildingView = window.GetVisualDescendants().OfType<BuildingTabView>().First();
 
-        // Connect gamepad -> first building node (non-root) is selected and details popup is enabled by default.
         reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -3365,7 +3267,6 @@ public sealed class GamepadControllerTests
         Assert.That(window.FocusManager?.GetFocusedElement(), Is.InstanceOf<Button>());
         Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(buildingTab.SelectedBuilding));
 
-        // Navigate across buildings with D-pad -> always stays on building cells (never branch root or non-building buttons).
         WorldPlayerBuildingDefinitionId firstId = buildingTab.SelectedBuilding.BuildingId!.Value;
         await TapAsync(reader, Snapshot(dpadDown: true));
         await WaitUntilAsync(
@@ -3381,7 +3282,6 @@ public sealed class GamepadControllerTests
             "D-pad Right did not move selection to another building.");
         Assert.That(buildingTab.SelectedBuilding!.IsBranchRoot, Is.False);
 
-        // Press Triangle (Y) -> disables info popup while keeping building cursor active and navigable.
         await TapAsync(reader, Snapshot(y: true));
         await WaitUntilAsync(() => !buildingTab.IsDetailsVisible, "Triangle (Y) did not hide building details popup.");
         await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == false, "Building details popup stayed open after Triangle toggle.");
@@ -3395,12 +3295,10 @@ public sealed class GamepadControllerTests
         Assert.That(buildingTab.IsDetailsVisible, Is.False);
         Assert.That(FindSelectedPopup()?.IsOpen, Is.False);
 
-        // Press Triangle (Y) again -> re-enables info popup for current building.
         await TapAsync(reader, Snapshot(y: true));
         await WaitUntilAsync(() => buildingTab.IsDetailsVisible, "Second Triangle (Y) press did not re-enable building details popup.");
         await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == true, "Building details popup did not reopen after second Triangle press.");
 
-        // Press Cross (A) -> constructs currently selected building.
         WorldPlayerBuildingDefinitionId targetBuildId = buildingTab.SelectedBuilding!.BuildingId!.Value;
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
@@ -3532,7 +3430,6 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => window.GetVisualDescendants().OfType<SpellbookTabView>().Any(), "SpellbookTabView did not attach.");
         SpellbookTabView spellbookView = window.GetVisualDescendants().OfType<SpellbookTabView>().First();
 
-        // Connect gamepad -> first spell tile is selected and details popup is open by default.
         reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
@@ -3548,7 +3445,6 @@ public sealed class GamepadControllerTests
         Assert.That(window.FocusManager?.GetFocusedElement(), Is.InstanceOf<Button>());
         Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(spellbookTab.SelectedSpell));
 
-        // D-pad Right moves to second spell in Level 1; Up cannot escape to top tab bar.
         await TapAsync(reader, Snapshot(dpadRight: true));
         await WaitUntilAsync(() => spellbookTab.SelectedSpell?.SpellId == blessId, "D-pad Right did not move to second Level 1 spell.");
 
@@ -3557,11 +3453,9 @@ public sealed class GamepadControllerTests
         Assert.That(spellbookTab.SelectedSpell?.SpellId, Is.EqualTo(blessId));
         Assert.That(((Button)window.FocusManager!.GetFocusedElement()!).DataContext, Is.SameAs(spellbookTab.SelectedSpell));
 
-        // D-pad Down moves to Level 2 spell.
         await TapAsync(reader, Snapshot(dpadDown: true));
         await WaitUntilAsync(() => spellbookTab.SelectedSpell?.SpellId == hasteId, "D-pad Down did not move to Level 2 spell.");
 
-        // Press Triangle (Y) -> hides details popup while keeping spell selection active and navigable.
         await TapAsync(reader, Snapshot(y: true));
         await WaitUntilAsync(() => !spellbookTab.IsDetailsVisible, "Triangle (Y) did not hide spell details popup.");
         await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == false, "Spell details popup stayed open after Triangle toggle.");
@@ -3571,12 +3465,10 @@ public sealed class GamepadControllerTests
         Assert.That(spellbookTab.IsDetailsVisible, Is.False);
         Assert.That(FindSelectedPopup()?.IsOpen, Is.False);
 
-        // Press Triangle (Y) again -> re-enables spell details popup.
         await TapAsync(reader, Snapshot(y: true));
         await WaitUntilAsync(() => spellbookTab.IsDetailsVisible, "Second Triangle (Y) press did not re-enable spell details popup.");
         await WaitUntilAsync(() => FindSelectedPopup()?.IsOpen == true, "Spell details popup did not reopen after second Triangle press.");
 
-        // Press Cross (A) -> researches selected spell and keeps cursor on it (now Known).
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => gameModel.Snapshot.WorldState.Players[player.Id].Spellbook.Acquired.Contains(healId),
@@ -3648,23 +3540,18 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 
-        // Clear focus explicitly so events dispatch directly to window (e.g., empty VisitingStack / empty City).
         window.FocusManager?.Focus(null);
         Assert.That(management.SelectedTab, Is.InstanceOf<CityTabViewModel>());
 
-        // R1 -> VisitingStackTab (empty: no hero, no focusable controls)
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => management.SelectedTab is VisitingStackTabViewModel, "R1 did not switch from City to VisitingStack.");
 
-        // R1 again from empty VisitingStackTab -> BuildingTab (previously broken when ManagementScreenView did not listen on TopLevel)
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => management.SelectedTab is BuildingTabViewModel, "R1 did not switch from empty VisitingStack to BuildingTab.");
 
-        // R1 -> SpellbookTab
         await TapAsync(reader, Snapshot(rightShoulder: true));
         await WaitUntilAsync(() => management.SelectedTab is SpellbookTabViewModel, "R1 did not switch from BuildingTab to SpellbookTab.");
 
-        // L1 -> back to BuildingTab
         await TapAsync(reader, Snapshot(leftShoulder: true));
         await WaitUntilAsync(() => management.SelectedTab is BuildingTabViewModel, "L1 did not switch back to BuildingTab.");
     }
@@ -3693,16 +3580,13 @@ public sealed class GamepadControllerTests
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 
-        // With NintendoGamepadLayout=true, X emits Triangle (Y) and Y emits Square (X).
         await TapAsync(reader, Snapshot(x: true));
         await TapAsync(reader, Snapshot(y: true));
         Assert.That(observedKeys, Is.EqualTo(new[] { GamepadVirtualKeys.Triangle, GamepadVirtualKeys.Square }));
 
-        // Pressing A acts as Cancel (Escape) and closes the Settings screen.
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => gameViewModel.TopScreen is MainMenuScreenViewModel, "Swapped A button did not cancel/close Settings screen.");
 
-        // Pressing B acts as Confirm (Enter) and activates the focused Main Menu button.
         Button settingsButton = window.GetVisualDescendants()
             .OfType<Button>()
             .First(b => b.Command == gameViewModel.OpenSettingsCommand);
@@ -3722,15 +3606,12 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 
-        // From World Map: Start opens GameMenuViewModel (pause + settings).
         await TapAsync(reader, Snapshot(start: true));
         await WaitUntilAsync(() => gameViewModel.TopScreen is GameMenuViewModel, "Start did not open GameMenu from World Map.");
 
-        // Pressing Start again closes GameMenuViewModel back to World Map.
         await TapAsync(reader, Snapshot(start: true));
         await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, world), "Second Start did not close GameMenu back to World Map.");
 
-        // From City (ManagementScreenViewModel): Start opens GameMenuViewModel without closing the city underneath.
         world.OpenCapitalCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen is ManagementScreenViewModel, "Capital did not open.");
 
@@ -3754,7 +3635,6 @@ public sealed class GamepadControllerTests
         double initialZoom = worldView.Camera.TargetZoom;
         Point initialTarget = worldView.Camera.Target;
 
-        // L2 + D-pad Up zooms in without panning upward.
         reader.Snapshot = Snapshot(leftTrigger: true, dpadUp: true);
         await WaitUntilAsync(
             () => worldView.Camera.TargetZoom > initialZoom * 1.1,
@@ -3763,13 +3643,11 @@ public sealed class GamepadControllerTests
         double zoomedIn = worldView.Camera.TargetZoom;
         Assert.That(worldView.Camera.Target.Y, Is.EqualTo(initialTarget.Y).Within(2.0));
 
-        // L2 + D-pad Down zooms back out without panning downward.
         reader.Snapshot = Snapshot(leftTrigger: true, dpadDown: true);
         await WaitUntilAsync(
             () => worldView.Camera.TargetZoom < zoomedIn * 0.9,
             "L2 + D-pad Down did not zoom the world camera out.");
 
-        // Releasing stops zooming.
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);

@@ -2,9 +2,6 @@ using Avalonia;
 
 namespace Gallean.Client;
 
-/// <summary>
-/// A single poll of a gamepad: the currently pressed buttons and stick states.
-/// </summary>
 internal readonly record struct GamepadSnapshot(
     bool A,
     bool B,
@@ -62,8 +59,6 @@ internal readonly record struct GamepadSnapshot(
 
         if (absY > deadZone)
         {
-            // SDL reports the left stick as a signed axis, centered near zero;
-            // "up" reads negative.
             return LeftStickY < 0 ? GamepadDirection.Up : GamepadDirection.Down;
         }
 

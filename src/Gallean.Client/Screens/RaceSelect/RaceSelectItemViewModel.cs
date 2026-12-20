@@ -28,9 +28,6 @@ internal sealed partial class RaceSelectItemViewModel : ObservableObject
     public WorldRace Race => ScenarioRace.Race;
     public bool IsHuman => PlayerType == PlayerType.Human;
 
-    /// <summary>
-    /// Cycles the player type (human/computer) by the given step, wrapping around at the ends.
-    /// </summary>
     public void CyclePlayerType(int step)
     {
         if (PlayerTypes.Count < 2)
