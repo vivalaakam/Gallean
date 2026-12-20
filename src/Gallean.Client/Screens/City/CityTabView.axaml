@@ -331,7 +331,7 @@
                 <local:IconVisual Moniker="Locked" />
               </Button>
               <local:HotkeyHint Text="{local:Text 'Y'}">
-                <Button Classes="iron-socket" Background="{StaticResource IronSocketPurpleBackgroundBrush}" Command="{Binding ExitStackCommand}">
+                <Button x:Name="ExitStackButton" Classes="iron-socket" Background="{StaticResource IronSocketPurpleBackgroundBrush}" Command="{Binding ExitStackCommand}">
                   <ToolTip.Tip>
                     <ToolTip Classes="action-caption">
                       <StackPanel Orientation="Horizontal" Spacing="8">

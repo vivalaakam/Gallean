@@ -76,16 +76,35 @@ internal sealed partial class AnimationVisual : AbstractAnimatedVisual, ICustomH
             lease = null;
             animation = null;
         }
+
+        if (animation is null)
+        {
+            StopFrames();
+        }
+        else
+        {
+            StartFrames();
+        }
     }
 
     protected override void OnFrame(TimeSpan frameTime)
     {
+        if (animation is null)
+        {
+            StopFrames();
+            return;
+        }
+
         int frame = AnimationRate.Sprites.GetFrameIndex(frameTime);
 
         if (frame != frameIndex)
         {
             frameIndex = frame;
-            InvalidateVisual();
+
+            if (IsEffectivelyVisible)
+            {
+                InvalidateVisual();
+            }
         }
     }
 
