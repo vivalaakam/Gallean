@@ -49,8 +49,8 @@ internal sealed partial class ManagementScreenView : UserControl
     private void UpdateGamepadState()
     {
         bool connected = GamepadScope.GetIsConnected(this);
-        PreviousTabKeyLabel.IsVisible = !connected;
-        NextTabKeyLabel.IsVisible = !connected;
+        PreviousTabIcon.IsVisible = !connected;
+        NextTabIcon.IsVisible = !connected;
         PreviousTabButton.Classes.Set("gamepad", connected);
         NextTabButton.Classes.Set("gamepad", connected);
     }

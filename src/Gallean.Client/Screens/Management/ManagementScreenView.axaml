@@ -205,9 +205,22 @@
                   Classes="hotkey"
                   IsVisible="{Binding $self.IsEffectivelyEnabled}"
                   Margin="0,20,24,0"
-                  Command="{Binding SelectPreviousTabCommand}">
+                  Command="{Binding SelectPreviousTabCommand}"
+                  ToolTip.ShowDelay="0">
+            <ToolTip.Tip>
+              <StackPanel Orientation="Horizontal">
+                <Border Classes="keycap">
+                  <TextBlock Text="{local:Text 'Q'}" />
+                </Border>
+              </StackPanel>
+            </ToolTip.Tip>
             <Panel>
-              <TextBlock x:Name="PreviousTabKeyLabel" Text="{local:Text 'Q'}" VerticalAlignment="Center" />
+              <local:IconVisual x:Name="PreviousTabIcon"
+                                Moniker="ChevronLeft"
+                                Width="12"
+                                Height="12"
+                                VerticalAlignment="Center"
+                                Foreground="{Binding $parent[Button].Foreground}" />
               <local:GamepadHint x:Name="PreviousTabGamepadHint"
                                  Button="LeftShoulder"
                                  IconSize="28"
@@ -229,9 +242,22 @@
                   Classes="hotkey"
                   IsVisible="{Binding $self.IsEffectivelyEnabled}"
                   Margin="24,20,0,0"
-                  Command="{Binding SelectNextTabCommand}">
+                  Command="{Binding SelectNextTabCommand}"
+                  ToolTip.ShowDelay="0">
+            <ToolTip.Tip>
+              <StackPanel Orientation="Horizontal">
+                <Border Classes="keycap">
+                  <TextBlock Text="{local:Text 'E'}" />
+                </Border>
+              </StackPanel>
+            </ToolTip.Tip>
             <Panel>
-              <TextBlock x:Name="NextTabKeyLabel" Text="{local:Text 'E'}" VerticalAlignment="Center" />
+              <local:IconVisual x:Name="NextTabIcon"
+                                Moniker="ChevronRight"
+                                Width="12"
+                                Height="12"
+                                VerticalAlignment="Center"
+                                Foreground="{Binding $parent[Button].Foreground}" />
               <local:GamepadHint x:Name="NextTabGamepadHint"
                                  Button="RightShoulder"
                                  IconSize="28"

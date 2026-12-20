@@ -1981,8 +1981,8 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 
-        Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.True);
-        Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.True);
+        Assert.That(managementView.PreviousTabIcon.IsVisible, Is.True);
+        Assert.That(managementView.NextTabIcon.IsVisible, Is.True);
         Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.False);
         Assert.That(managementView.NextTabButton.Classes.Contains("gamepad"), Is.False);
         Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
@@ -1992,8 +1992,8 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 
-        Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.False);
-        Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.False);
+        Assert.That(managementView.PreviousTabIcon.IsVisible, Is.False);
+        Assert.That(managementView.NextTabIcon.IsVisible, Is.False);
         Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.True);
         Assert.That(managementView.NextTabButton.Classes.Contains("gamepad"), Is.True);
         Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(new Size(28, 28)));
@@ -2021,8 +2021,8 @@ public sealed class GamepadControllerTests
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 
-        Assert.That(managementView.PreviousTabKeyLabel.IsVisible, Is.True);
-        Assert.That(managementView.NextTabKeyLabel.IsVisible, Is.True);
+        Assert.That(managementView.PreviousTabIcon.IsVisible, Is.True);
+        Assert.That(managementView.NextTabIcon.IsVisible, Is.True);
         Assert.That(managementView.PreviousTabButton.Classes.Contains("gamepad"), Is.False);
         Assert.That(managementView.NextTabButton.Classes.Contains("gamepad"), Is.False);
         Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
