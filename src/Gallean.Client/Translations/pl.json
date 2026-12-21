@@ -2,6 +2,8 @@
   "formatVersion": 1,
   "translations": {
     "Gamepad cursor speed": "Prędkość kursora kontrolera",
+    "Hand to leader: {0}": "Wręcz dowódcy: {0}",
+    "Select a unit to use {0} on.": "Wybierz jednostkę do użycia {0}.",
     "Test with the right stick": "Wypróbuj prawym drążkiem",
     "(All)": "(Wszyscy)",
     "(Max)": "(Maks.)",
@@ -795,6 +797,7 @@
     "Upgrade city to {0:*}": "Rozbuduj miasto do {0:*}",
     "Upgrades after its next battle": "Zostanie udoskonalona po kolejnej bitwie",
     "Upgrades to select: {0:*}": "Ulepszenia do wyboru: {0:*}",
+    "Use on unit": "Użyj na jednostce",
     "Use {0}": "Użyj: {0}",
     "Valuable": "Kosztowność",
     "Valuables": "Kosztowności",

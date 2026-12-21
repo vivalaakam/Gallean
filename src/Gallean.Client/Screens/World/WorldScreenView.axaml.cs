@@ -77,7 +77,7 @@ internal sealed partial class WorldScreenView : UserControl
             new(IconMoniker.Spellbook, TextKey.For("Spellbook").Translation, ViewModel.OpenSpellbookCommand),
             new(IconMoniker.Quest, TextKey.For("Quest").Translation, ViewModel.OpenQuestCommand),
             new(IconMoniker.SaveGame, TextKey.For("Quick save").Translation, game.QuickSaveCommand),
-            new(IconMoniker.LoadGame, TextKey.For("Quick load").Translation, game.QuickLoadCommand)
+            new(IconMoniker.LoadGame, Tr("Quick load"), game.QuickLoadCommand)
         ]);
     }
 

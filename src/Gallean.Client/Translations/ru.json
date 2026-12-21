@@ -2,6 +2,8 @@
   "formatVersion": 1,
   "translations": {
     "Gamepad cursor speed": "Скорость курсора геймпада",
+    "Hand to leader: {0}": "В руку предводителю: {0}",
+    "Select a unit to use {0} on.": "Выберите воина, чтобы применить {0}.",
     "Test with the right stick": "Проверить правым стиком",
     "(All)": "(Все)",
     "(Max)": "(Макс.)",
@@ -795,6 +797,7 @@
     "Upgrade city to {0:*}": "Отстроить город до {0:*}",
     "Upgrades after its next battle": "Получит уровень после следующей битвы",
     "Upgrades to select: {0:*}": "Доступно улучшений: {0:*}",
+    "Use on unit": "Применить к воину",
     "Use {0}": "Использовать: {0}",
     "Valuable": "Ценность",
     "Valuables": "Ценности",

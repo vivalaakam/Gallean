@@ -2,6 +2,8 @@
   "formatVersion": 1,
   "translations": {
     "Gamepad cursor speed": "Rychlost kurzoru gamepadu",
+    "Hand to leader: {0}": "Podat veliteli: {0}",
+    "Select a unit to use {0} on.": "Vyberte jednotku, na které použít {0}.",
     "Test with the right stick": "Vyzkoušejte pravou páčkou",
     "(All)": "(všechny)",
     "(Max)": "(Max.)",
@@ -795,6 +797,7 @@
     "Upgrade city to {0:*}": "Rozšířit město na {0:*}",
     "Upgrades after its next battle": "Postoupí po dalším boji",
     "Upgrades to select: {0:*}": "Vylepšení k výběru: {0:*}",
+    "Use on unit": "Použít na jednotce",
     "Use {0}": "Použít: {0}",
     "Valuable": "Cennost",
     "Valuables": "Cennosti",

@@ -23,8 +23,8 @@ public sealed class ClientTextIndexTests
             "Confirm end turn",
             "Display",
             "F11",
-            "Sound effects",
             "Game",
+            "Gamepad cursor speed",
             "Highlight where the selected party can move.",
             "Interface",
             "Interface size",
@@ -41,8 +41,10 @@ public sealed class ClientTextIndexTests
             "Settings",
             "Show a grid over the map.",
             "Sound and music",
+            "Sound effects",
             "Speed",
             "Swap A/B and X/Y gamepad buttons to match Nintendo button labels.",
+            "Test with the right stick",
             "When this option is off, you will not be allowed to make a path that leads to a battle. This can prevent you from reaching certain locations.",
             "Windowed mode"
         ]));
