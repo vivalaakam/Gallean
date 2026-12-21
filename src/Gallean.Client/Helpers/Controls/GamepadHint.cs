@@ -19,14 +19,14 @@ internal sealed partial class GamepadHint : Control
             ChordProperty,
             IconSizeProperty,
             LeadingSpacingProperty,
-            GamepadScope.IsConnectedProperty);
+            GamepadScope.IsGamepadInputProperty);
         AffectsRender<GamepadHint>(
             ButtonProperty,
             ChordProperty,
             IconSizeProperty,
             LeadingSpacingProperty,
             IsEnabledProperty,
-            GamepadScope.IsConnectedProperty,
+            GamepadScope.IsGamepadInputProperty,
             GamepadScope.GlyphStyleProperty,
             SettingsScope.SettingsProperty,
             GamepadScope.IsLeftTriggerHeldProperty,
@@ -94,7 +94,7 @@ internal sealed partial class GamepadHint : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (!GamepadScope.GetIsConnected(this) || Button == GamepadButton.None)
+        if (!GamepadScope.GetIsGamepadInput(this) || Button == GamepadButton.None)
         {
             return default;
         }
@@ -107,7 +107,7 @@ internal sealed partial class GamepadHint : Control
 
     public override void Render(DrawingContext context)
     {
-        if (!GamepadScope.GetIsConnected(this) || Button == GamepadButton.None)
+        if (!GamepadScope.GetIsGamepadInput(this) || Button == GamepadButton.None)
         {
             return;
         }

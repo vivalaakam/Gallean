@@ -14,11 +14,11 @@ internal sealed partial class CityTabView : UserControl
     private UnitGridSlotReference? focusedUnitSlot;
     private UnitGridSlotReference? hoveredUnitSlot;
     private CityTabViewModel? subscribedViewModel;
-    private AbstractGameScreenViewModel? pendingPurchase;
 
     public CityTabView()
     {
         InitializeComponent();
+        PurchaseWheel = new PurchaseWheel(RadialMenu);
 
         DragDropBehavior.Attach(this);
         AddHandler(GotFocusEvent, OnGotFocus, RoutingStrategies.Bubble, true);
@@ -31,6 +31,8 @@ internal sealed partial class CityTabView : UserControl
 
     private CityTabViewModel? CurrentViewModel => DataContext as CityTabViewModel;
     private CityTabViewModel ViewModel => (CityTabViewModel)DataContext!;
+
+    private PurchaseWheel PurchaseWheel { get; }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
@@ -49,7 +51,7 @@ internal sealed partial class CityTabView : UserControl
             subscribedViewModel = null;
         }
 
-        ReleasePendingPurchase();
+        PurchaseWheel.Release();
 
         if (CurrentViewModel is { } viewModel)
         {
@@ -96,7 +98,7 @@ internal sealed partial class CityTabView : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         RadialMenu.IsVisible = false;
-        ReleasePendingPurchase();
+        PurchaseWheel.Release();
 
         focusedUnitSlot = null;
         hoveredUnitSlot = null;
@@ -126,7 +128,7 @@ internal sealed partial class CityTabView : UserControl
 
     internal void OpenRadialMenu(bool forParty)
     {
-        ReleasePendingPurchase();
+        PurchaseWheel.Release();
 
         if (CurrentViewModel is not { IsSelected: true, TargetedAction: null } viewModel)
         {
@@ -193,69 +195,12 @@ internal sealed partial class CityTabView : UserControl
 
     private void OnLeaderHireRequested(LeaderPurchaseViewModel purchase)
     {
-        ShowPurchaseWheel(purchase, purchase.Options.Select(item => OfferOption(purchase, item.Name, item.Description, item.Status, item.PortraitKey, item.PurchaseCommand)).ToArray());
+        PurchaseWheel.Show(purchase, purchase.Options);
     }
 
     private void OnUnitPurchaseRequested(UnitPurchaseViewModel purchase)
     {
-        ShowPurchaseWheel(purchase, purchase.Options.Select(item => OfferOption(purchase, item.Name, item.Description, item.Status, item.PortraitKey, item.PurchaseCommand)).ToArray());
-    }
-
-    private void ShowPurchaseWheel(AbstractGameScreenViewModel purchase, IReadOnlyList<RadialOption> menuOptions)
-    {
-        ReleasePendingPurchase();
-
-        if (menuOptions.Count == 0)
-        {
-            purchase.Dispose();
-            RadialMenu.IsVisible = false;
-            return;
-        }
-
-        pendingPurchase = purchase;
-        RadialMenu.Open(menuOptions);
-    }
-
-    private RadialOption OfferOption(
-        AbstractGameScreenViewModel owner,
-        string name,
-        string description,
-        OfferStatusViewModel status,
-        AssetSpriteKey sprite,
-        IAsyncRelayCommand purchase)
-    {
-        string? note = status.UnavailableReason;
-        if (status.Price?.IsUnaffordable == true)
-        {
-            string funds = TextKey.For("Not enough resources").Translation;
-            note = string.IsNullOrEmpty(note) ? funds : note + "\n" + funds;
-        }
-
-        AsyncRelayCommand command = new(
-            async () =>
-            {
-                await purchase.ExecuteAsync(null);
-                if (ReferenceEquals(pendingPurchase, owner))
-                {
-                    ReleasePendingPurchase();
-                }
-            },
-            () => purchase.CanExecute(null));
-
-        return new RadialOption(
-            IconMoniker.Stack,
-            name,
-            command,
-            Sprite: sprite,
-            Description: description,
-            Price: status.Price,
-            Note: note);
-    }
-
-    private void ReleasePendingPurchase()
-    {
-        pendingPurchase?.Dispose();
-        pendingPurchase = null;
+        PurchaseWheel.Show(purchase, purchase.Options);
     }
 
     private void RefocusUnitSlot(UnitGridSlotReference slotReference)

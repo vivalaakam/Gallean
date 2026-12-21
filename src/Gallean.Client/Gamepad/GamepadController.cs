@@ -137,7 +137,8 @@ internal sealed class GamepadController : IDisposable
 
             WorldScreenView? activeWorld = GetActiveWorldView();
             CityTabView? activeCity = isConnected ? GetActiveCityView() : null;
-            RadialMenu? cityWheel = activeCity?.ActionWheel;
+            StackTabView? activeStack = activeCity is null && isConnected ? GetActiveStackView() : null;
+            RadialMenu? cityWheel = activeCity?.ActionWheel ?? activeStack?.ActionWheel;
             if (!ReferenceEquals(lastCityWheel, cityWheel))
             {
                 DismissCityWheel();
@@ -186,9 +187,13 @@ internal sealed class GamepadController : IDisposable
                     {
                         activeWorld.OpenRadialMenu(forHero: !openMapMenu, game);
                     }
-                    else
+                    else if (activeCity is not null)
                     {
-                        activeCity!.OpenRadialMenu(forParty: !openMapMenu);
+                        activeCity.OpenRadialMenu(forParty: !openMapMenu);
+                    }
+                    else if (activeStack is not null && openHeroMenu)
+                    {
+                        activeStack.OpenRadialMenu();
                     }
                 }
                 else
@@ -282,6 +287,17 @@ internal sealed class GamepadController : IDisposable
 
         return gameView.GetTopScreenRoot()?.GetVisualDescendants()
             .OfType<CityTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
+    }
+
+    private StackTabView? GetActiveStackView()
+    {
+        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: StackTabViewModel } } gameView)
+        {
+            return null;
+        }
+
+        return gameView.GetTopScreenRoot()?.GetVisualDescendants()
+            .OfType<StackTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
     }
 
     private void DismissCityWheel()

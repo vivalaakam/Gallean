@@ -134,7 +134,7 @@
                                   ItemContainerTheme="{StaticResource UnitGridSlotContainerTheme}" />
                   </Viewbox>
                   <Viewbox Classes="unit-grid-container" IsVisible="{Binding !HasStack}">
-                    <ContentControl Classes="unit-grid" Content="{Binding LeaderBlankslate}" />
+                    <ContentControl Classes="blankslate-slot" Content="{Binding LeaderBlankslate}" />
                   </Viewbox>
                 </Panel>
               </Grid>

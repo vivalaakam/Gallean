@@ -75,5 +75,12 @@ internal sealed partial class ManagementScreenView : UserControl
             viewModel.SelectNextTabCommand.Execute(null);
             e.Handled = true;
         }
+        else if (e.Key == GamepadVirtualKeys.Square &&
+                 viewModel.SelectedTab is StackTabViewModel { HasStack: false, TargetedAction: null, LeaderBlankslate: { } blankslate } &&
+                 blankslate.HireCommand.CanExecute(null))
+        {
+            blankslate.HireCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 }

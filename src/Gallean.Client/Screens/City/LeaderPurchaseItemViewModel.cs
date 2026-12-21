@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace Gallean.Client;
 
-internal sealed class LeaderPurchaseItemViewModel : IDetailsSource
+internal sealed class LeaderPurchaseItemViewModel : IDetailsSource, IOfferItem
 {
     public LeaderPurchaseItemViewModel(
         LeaderPurchaseViewModel owner,
@@ -30,6 +30,12 @@ internal sealed class LeaderPurchaseItemViewModel : IDetailsSource
     public UnitDetailsViewModel Details { get; }
 
     public IAsyncRelayCommand PurchaseCommand { get; }
+
+    string IOfferItem.Name => Name;
+    string IOfferItem.Description => Description;
+    OfferStatusViewModel IOfferItem.Status => Status;
+    AssetSpriteKey IOfferItem.PortraitKey => PortraitKey;
+    IAsyncRelayCommand IOfferItem.PurchaseCommand => PurchaseCommand;
 
     object? IDetailsSource.DetailsContent => Details;
 }

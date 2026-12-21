@@ -1855,9 +1855,9 @@ public sealed class StackTabViewModelTests
         await FindSlot(screen.UnitGrid, GridPosition.FrontCenter).SelectCommand.ExecuteAsync(null);
 
         Assert.That(FormatUnitGrid(screen.UnitGrid), Is.EqualTo([
-            "empty | empty",
-            "empty | soldier (selected)",
-            "empty | leader"
+            "empty (highlighted) | empty (highlighted)",
+            "empty (highlighted) | soldier (selected)",
+            "empty (highlighted) | leader (highlighted)"
         ]));
         Assert.That(changes, Is.Empty);
 
@@ -1865,7 +1865,7 @@ public sealed class StackTabViewModelTests
 
         Assert.That(FormatUnitGrid(screen.UnitGrid), Is.EqualTo([
             "empty | empty",
-            "empty | soldier (selected)",
+            "empty | soldier",
             "empty | leader"
         ]));
         Assert.That(changes, Is.Empty);

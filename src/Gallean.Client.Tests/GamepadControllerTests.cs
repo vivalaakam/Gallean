@@ -127,6 +127,17 @@ public sealed class GamepadControllerTests
         Assert.That(city.ActionWheel.IsVisible, Is.True);
     }
 
+    private static async Task SelectPartyWheelOptionAsync(StackTabView party, FakeGamepadStateReader reader, int index, int count)
+    {
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitUntilAsync(() => party.ActionWheel.IsVisible && party.ActionWheel.OptionCount == count, "The party tab radial menu did not open.");
+        double angle = -Math.PI / 2 + index * Math.Tau / count;
+        reader.Snapshot = Snapshot(stickX: (int)(25000 * Math.Cos(angle)), stickY: (int)(25000 * Math.Sin(angle)));
+        await WaitForPollAsync(reader);
+        Assert.That(party.ActionWheel.IsVisible, Is.True);
+        Assert.That(party.ActionWheel.OptionCount, Is.EqualTo(count));
+    }
+
     private static async Task TapAsync(FakeGamepadStateReader reader, GamepadSnapshot pressed)
     {
         reader.Snapshot = pressed;
@@ -1860,6 +1871,23 @@ public sealed class GamepadControllerTests
             .First(button => button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Hire leader"));
         Assert.That(hireButton.IsEffectivelyVisible, Is.True);
 
+        GamepadHint hireHint = hireButton.GetVisualDescendants().OfType<GamepadHint>().First();
+        reader.Snapshot = null;
+        await WaitForPollAsync(reader);
+        Assert.That(hireHint.DesiredSize, Is.EqualTo(default(Size)), "Gamepad hint must hide when the mouse or keyboard is used.");
+
+        reader.Snapshot = Snapshot(stickX: 25000);
+        await WaitForPollAsync(reader);
+        await SkipFramesAsync(2);
+        Assert.That(hireHint.DesiredSize, Is.EqualTo(new Size(16, 16)), "Gamepad hint must show while the gamepad is used.");
+
+        // The longest translation must still fit inside the fixed blankslate slot on one line.
+        hireButton.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == "Hire leader").Text = "Нанять предводителя";
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(hireButton.Bounds.Width, Is.LessThanOrEqualTo(200), "Hire button must fit the blankslate slot.");
+        Assert.That(hireButton.Bounds.Height, Is.EqualTo(28), "Hire button must stay on one line.");
+        Assert.That(hireHint.DesiredSize, Is.EqualTo(new Size(16, 16)));
+
         await TapAsync(reader, Snapshot(x: true));
         await WaitUntilAsync(
             () => emptyCity.ActionWheel.IsVisible && emptyCity.ActionWheel.OptionCount == 1,
@@ -1876,6 +1904,297 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(
             () => session.World.State.Stacks.Values.Any(hired => hired.Position == capital.Entrance),
             "Leader hire wheel did not hire a leader.");
+    }
+
+    [AvaloniaTest]
+    public async Task PartyTab_HireLeader_ShowsPurchaseWheel()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            Resources = new WorldResourceSet(500, 0, 0, 0, 0, 0)
+        };
+
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 3);
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+
+        TestWorldEngineBuilder builder = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(leaderDef)
+            .WithCapital(capital)
+            .WithSubrace(TestHelpers.NeutralSubrace);
+        foreach (WorldRaceDefinition race in TestGameDefinitionProvider.CreateDefaultRaces())
+        {
+            builder = builder.WithRace(race.Race == WorldRace.Human
+                ? race with { Leaders = [leaderDef.Id], MaleLeaderNameCount = 1, FemaleLeaderNameCount = 1 }
+                : race);
+        }
+
+        (GameSession session, _) = builder.BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        StackTabViewModel partyTab = management.Tabs.OfType<StackTabViewModel>().First();
+        management.SelectTabCommand.Execute(partyTab);
+        await SkipFramesAsync(2);
+
+        StackTabView partyView = window.GetVisualDescendants().OfType<StackTabView>().First(view => view.IsEffectivelyVisible);
+        Assert.That(partyView.ActionWheel.IsVisible, Is.False);
+        Assert.That(partyTab.LeaderBlankslate, Is.Not.Null);
+
+        await TapAsync(reader, Snapshot(x: true));
+        await WaitUntilAsync(
+            () => partyView.ActionWheel.IsVisible && partyView.ActionWheel.OptionCount > 0,
+            "Square did not open the leader hire wheel on the party tab.");
+
+        Assert.That(partyView.ActionWheel.IsVisible, Is.True, "Hire leader did not open the purchase wheel.");
+        Assert.That(partyView.ActionWheel.OptionCount, Is.GreaterThan(0));
+        Assert.That(gameViewModel.TopScreen, Is.Not.TypeOf<LeaderPurchaseViewModel>(), "The old purchase modal must not open.");
+
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Stacks.Values.Any(hired => hired.Position == capital.Entrance),
+            "Purchase wheel did not hire a leader.");
+    }
+
+    [AvaloniaTest]
+    public async Task PartyTab_MoveUnitAndUnitWheel_DismissesAndLocks()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 20, leadership: 5);
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10);
+        UnitDefinition knightDef = TestHelpers.SimpleUnitDefinition("knight", maxHitpoints: 200, initiative: 50, damage: 20);
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, leaderDef.Level, [], null, false);
+        WorldUnit soldier = new(new WorldUnitId("soldier"), soldierDef.Id, 100, 0, soldierDef.Level, [], null, false);
+        IGameDefinitionProvider defs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .AddUnit(knightDef)
+            .Build();
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            capital.Entrance,
+            TestHelpers.StackUnitGrid(defs, [(leader, GridPosition.FrontBottom), (soldier, GridPosition.FrontCenter)]),
+            movementPoints: 20);
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithDefinition(knightDef)
+            .WithUnitUpgrade(new UnitUpgradeDefinition(soldierDef.Id, knightDef.Id, RequiredBuildingId: null))
+            .WithCapital(capital)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
+        gameViewModel.ShowScreen(management);
+
+        StackTabViewModel partyTab = management.Tabs.OfType<StackTabViewModel>().First();
+        management.SelectTabCommand.Execute(partyTab);
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<StackTabView>().Any(view => view.IsEffectivelyVisible), "StackTabView did not attach.");
+        await SkipFramesAsync(2);
+
+        StackTabView partyView = window.GetVisualDescendants().OfType<StackTabView>().First(view => view.IsEffectivelyVisible);
+        Button FindSlotButton(GridPosition position) =>
+            partyView.GetVisualDescendants()
+                .OfType<Button>()
+                .First(button => button.DataContext is UnitGridSlotViewModel slot && slot.Position == position);
+
+        Assert.That(partyView.DismissButton.IsEffectivelyVisible, Is.True);
+        Assert.That(partyView.LockTypeButton.IsEffectivelyVisible, Is.True);
+
+        FindSlotButton(GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => partyTab.UnitGrid.Slots.First(slot => slot.Position == GridPosition.FrontCenter).IsSelected,
+            "A did not select the party unit.");
+        Assert.That(partyView.DismissButton.IsEffectivelyVisible, Is.False, "Dismiss stays on screen for the gamepad after it moved to R2.");
+        Assert.That(partyView.LockTypeButton.IsEffectivelyVisible, Is.False, "Lock unit type stays on screen for the gamepad after it moved to R2.");
+        Assert.That(partyView.SpellItemsButton.IsEffectivelyVisible, Is.True, "Scrolls and staffs is not in the radial menu and must stay visible.");
+        Assert.That(partyTab.UnitGrid.Slots.First(slot => slot.Position == GridPosition.BackTop).IsHighlighted, Is.True);
+
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => partyTab.UnitGrid.Slots.All(slot => !slot.IsSelected),
+            "A on the selected unit did not clear the selection.");
+
+        FindSlotButton(GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.UnitGrid.Slots.First(slot => slot.Position == GridPosition.FrontCenter).IsSelected);
+
+        await TapAsync(reader, Snapshot(b: true));
+        await WaitUntilAsync(() => partyTab.UnitGrid.Slots.All(slot => !slot.IsSelected), "B did not clear the party unit selection.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
+
+        FindSlotButton(GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        FindSlotButton(GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Units[GridPosition.BackTop]?.Id == soldier.Id,
+            "Selected unit did not move to the empty party slot.");
+        Assert.That(session.World.State.Stacks[stack.Id].Units[GridPosition.FrontCenter], Is.Null);
+        Assert.That(partyTab.UnitGrid.Slots.All(slot => !slot.IsSelected), Is.True);
+
+        reader.Snapshot = Snapshot(leftTrigger: true);
+        await WaitForPollAsync(reader);
+        Assert.That(partyView.ActionWheel.IsVisible, Is.False, "L2 must not open a wheel on the party tab.");
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        FindSlotButton(GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await SelectPartyWheelOptionAsync(partyView, reader, index: 1, count: 2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "R2 wheel did not open Lock unit type prompt.");
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Lock prompt did not return to the party tab.");
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Units.GetUnits().First(unit => unit.Unit.Id == soldier.Id).Unit.IsTypeLocked,
+            "Unit type was not locked.");
+
+        FindSlotButton(GridPosition.BackTop).Focus();
+        await SkipFramesAsync(2);
+        await SelectPartyWheelOptionAsync(partyView, reader, index: 0, count: 2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "R2 wheel did not open Dismiss prompt.");
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => ReferenceEquals(gameViewModel.TopScreen, management), "Confirming Dismiss prompt did not return to the party tab.");
+        await WaitUntilAsync(
+            () => !session.World.State.Stacks[stack.Id].Units.GetUnits().Any(unit => unit.Unit.Id == soldier.Id),
+            "R2 wheel did not dismiss the unit.");
+        Assert.That(session.World.State.Stacks[stack.Id].Units.GetUnits().Any(unit => unit.Unit.Id == leader.Id), Is.True);
     }
 
     [AvaloniaTest]
@@ -1971,7 +2290,7 @@ public sealed class GamepadControllerTests
         Assert.That(managementView.PreviousTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
         Assert.That(managementView.NextTabGamepadHint.DesiredSize, Is.EqualTo(default(Size)));
 
-        reader.Snapshot = Snapshot(glyphStyle: GamepadGlyphStyle.PlayStation);
+        reader.Snapshot = Snapshot(stickX: 25000, glyphStyle: GamepadGlyphStyle.PlayStation);
         await WaitForPollAsync(reader);
         await SkipFramesAsync(2);
 

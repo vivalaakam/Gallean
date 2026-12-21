@@ -184,7 +184,7 @@
                     VerticalAlignment="Center"
                     IsVisible="{Binding !HasStack}">
       <Viewbox Classes="unit-grid-container" MaxHeight="350" Margin="48,40">
-        <ContentControl Classes="unit-grid" Content="{Binding LeaderBlankslate}" />
+        <ContentControl Classes="blankslate-slot" Content="{Binding LeaderBlankslate}" />
       </Viewbox>
     </ContentControl>
 
@@ -317,20 +317,28 @@
                     VerticalAlignment="Bottom"
                     Margin="0,16,0,0">
           <local:HotkeyHint Classes="side" Text="{local:Text 'S'}">
-            <Button Classes="pill action" local:PlateChrome.TextureSeed="2" Command="{Binding OpenSpellItemsCommand}">
+            <Button x:Name="SpellItemsButton" Classes="pill action" local:PlateChrome.TextureSeed="2" Command="{Binding OpenSpellItemsCommand}">
               <Grid ColumnDefinitions="Auto,*">
                 <local:IconVisual Grid.Column="0" Moniker="Magic" Foreground="{Binding $parent[Button].Foreground}" />
                 <local:HotkeyLabel Grid.Column="1" Text="{local:Text 'Scrolls and staffs'}" Hotkey="S" />
               </Grid>
             </Button>
           </local:HotkeyHint>
-          <Button Classes="pill action" local:PlateChrome.TextureSeed="3" Command="{Binding DismissCommand}">
+          <Button x:Name="DismissButton"
+                  Classes="pill action"
+                  local:PlateChrome.TextureSeed="3"
+                  IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}"
+                  Command="{Binding DismissCommand}">
             <Grid ColumnDefinitions="Auto,*">
               <local:IconVisual Grid.Column="0" Moniker="Delete" Foreground="{Binding $parent[Button].Foreground}" />
               <TextBlock Grid.Column="1" Text="{local:Text 'Dismiss unit'}" />
             </Grid>
           </Button>
-          <Button Classes="pill action" local:PlateChrome.TextureSeed="5" Command="{Binding LockTypeCommand}">
+          <Button x:Name="LockTypeButton"
+                  Classes="pill action"
+                  local:PlateChrome.TextureSeed="5"
+                  IsVisible="{Binding !$self.(local:GamepadScope.IsGamepadInput)}"
+                  Command="{Binding LockTypeCommand}">
             <Grid ColumnDefinitions="Auto,*">
               <local:IconVisual Grid.Column="0" Moniker="Locked" Foreground="{Binding $parent[Button].Foreground}" />
               <TextBlock Grid.Column="1" Text="{local:Text 'Lock unit type'}" />
@@ -430,6 +438,9 @@
                                  VerticalAlignment="Center" />
       </DockPanel>
     </Border>
+
+    <local:RadialMenu x:Name="RadialMenu" IsVisible="False" ZIndex="2"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
   </Grid>
 
 </UserControl>
