@@ -23,6 +23,7 @@ internal sealed partial class GameView : Window
     private const double SceneHeight = 600.0;
 
     private readonly Size minSize;
+    private InputElement? gamepadDetailsFocus;
     private Task? exitSaveTask;
 
     public GameView()
@@ -136,6 +137,11 @@ internal sealed partial class GameView : Window
             return;
         }
 
+        if (TryShowFocusedDetails(e))
+        {
+            return;
+        }
+
         // Synthetic input (e.g. the gamepad key emulation) is raised directly on the focused
         // element, bypassing KeyboardDevice.ProcessRawEvent, which normally walks the
         // VisualParent chain and invokes each ancestor's KeyBindings before raising the event.
@@ -177,6 +183,62 @@ internal sealed partial class GameView : Window
                 }
             }
         }
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+
+        if (e.Handled || e.KeyDeviceType != KeyDeviceType.Gamepad || e.Key != GamepadVirtualKeys.Triangle)
+        {
+            return;
+        }
+
+        ViewModel?.HideDetails();
+
+        if (gamepadDetailsFocus is { } focus && focus.IsAttachedToVisualTree())
+        {
+            focus.Focus(NavigationMethod.Directional);
+        }
+
+        gamepadDetailsFocus = null;
+    }
+
+    private bool TryShowFocusedDetails(KeyEventArgs e)
+    {
+        if (e.KeyDeviceType != KeyDeviceType.Gamepad ||
+            e.Key != GamepadVirtualKeys.Triangle ||
+            ViewModel is not { } game ||
+            GetFocusedDetailsContent() is not { } content)
+        {
+            return false;
+        }
+
+        if (FocusManager?.GetFocusedElement() is InputElement focused)
+        {
+            gamepadDetailsFocus = focused;
+        }
+
+        game.ShowDetails(content);
+        e.Handled = true;
+        return true;
+    }
+
+    private object? GetFocusedDetailsContent()
+    {
+        if (TopScreen is null || FocusManager?.GetFocusedElement() is not Visual focused)
+        {
+            return null;
+        }
+
+        Control? container = ScreenHost.ContainerFromItem(TopScreen);
+
+        if (container is null)
+        {
+            return null;
+        }
+
+        return FindDetailsSource(focused, container)?.DetailsContent;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)

@@ -2129,6 +2129,18 @@ public sealed class GamepadControllerTests
 
         FindSlotButton(GridPosition.FrontCenter).Focus();
         await SkipFramesAsync(2);
+        reader.Snapshot = Snapshot(y: true);
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(
+            () => gameViewModel.TopScreen is DetailsViewModel { Content: UnitDetailsViewModel },
+            "Triangle did not show the unit description.");
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(
+            () => ReferenceEquals(gameViewModel.TopScreen, management),
+            "Releasing Triangle did not hide the unit description.");
+        Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(FindSlotButton(GridPosition.FrontCenter)));
+
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(
             () => partyTab.UnitGrid.Slots.First(slot => slot.Position == GridPosition.FrontCenter).IsSelected,
@@ -2192,6 +2204,347 @@ public sealed class GamepadControllerTests
             () => !session.World.State.Stacks[stack.Id].Units.GetUnits().Any(unit => unit.Unit.Id == soldier.Id),
             "R2 wheel did not dismiss the unit.");
         Assert.That(session.World.State.Stacks[stack.Id].Units.GetUnits().Any(unit => unit.Unit.Id == leader.Id), Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task PartyTab_GamepadInventory_SelectsPotionOrArtifactThenAppliesIt()
+    {
+        using Sandbox sb = Sandbox.Create();
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite ground = assetBuilder.CreateSprite(SKColors.Gray, 64, 32);
+        Sprite feature = assetBuilder.CreateSprite(SKColors.Red, 8, 8);
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 8, Height: 8, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [feature]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.Ground ? ground : feature, long.MaxValue)
+            .ResolveAnimation(_ => animation, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        WorldMap map = TestHelpers.SimpleMap(12, 12);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+        UnitDefinition leaderDef = TestHelpers.SimpleLeaderDefinition(
+                TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+                movementPoints: 20, leadership: 5) with
+            {
+                LeaderAbilities = LeaderAbility.WeaponArmorUse
+            };
+        UnitDefinition soldierDef = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 35, initiative: 40, damage: 10);
+        UnitModifierDefinition weaponModifier = TestHelpers.SimpleModifier("weapon-mod") with
+        {
+            Effects = TestHelpers.SimpleModifierEffects() with { Damage = new UnitStatModifier(20, 0, 0) }
+        };
+        ItemDefinition potion = new(
+            new ItemDefinitionId("potion"),
+            new GlobalTextId("potion"),
+            new GlobalTextId("desc"),
+            ItemCategory.PotionHeal,
+            WorldResourceSet.Empty,
+            EquipmentModifierId: null,
+            EquipmentAttackId: null,
+            Effect: new HealItemEffect(50),
+            AnimationUnitId: null);
+        ItemDefinition secondPotionDefinition = potion with
+        {
+            Id = new ItemDefinitionId("potion2"),
+            NameTextId = new GlobalTextId("potion2")
+        };
+        ItemDefinition weapon = new(
+            new ItemDefinitionId("weapon"),
+            new GlobalTextId("weapon"),
+            new GlobalTextId("desc"),
+            ItemCategory.Weapon,
+            WorldResourceSet.Empty,
+            EquipmentModifierId: weaponModifier.Id,
+            EquipmentAttackId: null,
+            Effect: null,
+            AnimationUnitId: null);
+        WorldItem firstPotion = new(new WorldItemId("Potion1"), potion.Id, Charges: null);
+        WorldItem secondPotion = new(new WorldItemId("Potion2"), secondPotionDefinition.Id, Charges: null);
+        WorldItem weaponItem = new(new WorldItemId("Weapon"), weapon.Id, Charges: null);
+        WorldUnit leader = new(new WorldUnitId("leader"), leaderDef.Id, 100, 0, leaderDef.Level, [], null, false);
+        WorldUnit soldier = new(new WorldUnitId("soldier"), soldierDef.Id, 30, 0, soldierDef.Level, [], null, false);
+        IGameDefinitionProvider defs = new TestGameDefinitionProviderBuilder()
+            .AddUnit(leaderDef)
+            .AddUnit(soldierDef)
+            .Build();
+
+        WorldCapital capital = TestHelpers.SimpleCapital(
+            new WorldFortificationId("cap"),
+            player.Id,
+            new WorldPosition(4, 4),
+            UnitGrid<WorldUnit>.Empty);
+        WorldStack stack = TestHelpers.SimpleStack(
+            new WorldStackId("stack"),
+            player.Id,
+            new WorldPosition(8, 8),
+            TestHelpers.StackUnitGrid(defs, [(leader, GridPosition.FrontBottom), (soldier, GridPosition.FrontCenter)]),
+            movementPoints: 20) with
+        {
+            Inventory = new WorldInventory([firstPotion, secondPotion, weaponItem])
+        };
+
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Mage))
+            .WithPlayer(player)
+            .WithDefinition(leaderDef)
+            .WithDefinition(soldierDef)
+            .WithDefinition(weaponModifier)
+            .WithDefinition(potion)
+            .WithDefinition(secondPotionDefinition)
+            .WithDefinition(weapon)
+            .WithCapital(capital)
+            .WithStack(stack)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .BuildSession();
+
+        session.World.DispatchCommand(new WorldStartGameCommand());
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        window.Show();
+        ManagementScreenViewModel management = ManagementScreenViewModel.CreateForStack(gameModel, gameViewModel, stack.Id);
+        gameViewModel.ShowScreen(management);
+
+        StackTabViewModel partyTab = (StackTabViewModel)management.SelectedTab;
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<StackTabView>().Any(view => view.IsEffectivelyVisible), "StackTabView did not attach.");
+        await SkipFramesAsync(2);
+
+        StackTabView partyView = window.GetVisualDescendants().OfType<StackTabView>().First(view => view.IsEffectivelyVisible);
+        Button FindItemButton(WorldItemId id) =>
+            partyView.GetVisualDescendants()
+                .OfType<Button>()
+                .First(button => button.IsEffectivelyVisible && button.DataContext is InventoryItemViewModel item && item.ItemId == id);
+        Button FindSlotButton(GridPosition position) =>
+            partyView.GetVisualDescendants()
+                .OfType<Button>()
+                .First(button => button.DataContext is UnitGridSlotViewModel slot && slot.Position == position);
+        Button FindEquipmentButton(LeaderEquipmentSlot slot) =>
+            partyView.GetVisualDescendants()
+                .OfType<Button>()
+                .First(button => button.DataContext is LeaderEquipmentSlotViewModel equipment && equipment.Slot == slot);
+
+        await WaitUntilAsync(
+            () => partyView.GetVisualDescendants().OfType<Button>()
+                .Any(button => button.IsEffectivelyVisible && button.DataContext is InventoryItemViewModel { ItemId: var id } && id == firstPotion.Id),
+            "The potion button did not appear.");
+
+        InventoryViewModel inventory = partyTab.InventoryTransfer.Inventory;
+        Assert.That(inventory.Filter, Is.EqualTo(InventoryFilterType.All));
+
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => inventory.Filter == InventoryFilterType.Artifact, "R1 did not show artifacts.");
+        Assert.That(inventory.Items.Select(item => item.ItemId), Is.EqualTo(new[] { weaponItem.Id }));
+
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => inventory.Filter == InventoryFilterType.Potion, "R1 did not show potions.");
+        Assert.That(inventory.Items.Select(item => item.ItemId), Is.EquivalentTo(new[] { firstPotion.Id, secondPotion.Id }));
+
+        await TapAsync(reader, Snapshot(rightShoulder: true));
+        await WaitUntilAsync(() => inventory.Filter == InventoryFilterType.All, "R1 did not wrap back to all items.");
+
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => inventory.Filter == InventoryFilterType.Potion, "L1 did not show potions.");
+
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => inventory.Filter == InventoryFilterType.Artifact, "L1 did not show artifacts.");
+
+        await TapAsync(reader, Snapshot(leftShoulder: true));
+        await WaitUntilAsync(() => inventory.Filter == InventoryFilterType.All, "L1 did not wrap back to all items.");
+
+        Button potionButton = FindItemButton(firstPotion.Id);
+        Assert.That(potionButton.Focus(NavigationMethod.Directional), Is.True, "Potion button did not take focus.");
+        await SkipFramesAsync(2);
+        Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(potionButton), "Focus left the potion button before Cross.");
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.TargetedItemId == firstPotion.Id, "Cross did not select the potion.");
+        await WaitUntilAsync(
+            () => window.FocusManager?.GetFocusedElement() == FindSlotButton(GridPosition.FrontCenter),
+            "Selecting a potion did not focus a unit that can take it.");
+        Assert.That(partyTab.GiftItemId, Is.EqualTo(firstPotion.Id));
+        Assert.That(partyTab.InventoryTransfer.Inventory.Items.Single(item => item.ItemId == firstPotion.Id).IsSelected, Is.True);
+        Assert.That(partyTab.InventoryTransfer.Inventory.Items.Single(item => item.ItemId == weaponItem.Id).IsSelected, Is.False);
+        Assert.That(partyTab.UnitGrid.Slots.First(slot => slot.Position == GridPosition.FrontCenter).IsHighlighted, Is.True);
+        Assert.That(partyTab.UnitGrid.Slots.First(slot => slot.Position == GridPosition.FrontBottom).IsHighlighted, Is.False);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Battle1).IsHighlighted, Is.True);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Battle2).IsHighlighted, Is.True);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Artifact1).IsHighlighted, Is.False);
+        Assert.That(partyTab.TargetingPromptText, Does.Contain("potion"));
+
+        Button soldierButton = FindSlotButton(GridPosition.FrontCenter);
+        Button leaderButton = FindSlotButton(GridPosition.FrontBottom);
+        Button battleSlot = FindEquipmentButton(LeaderEquipmentSlot.Battle2);
+        foreach (GamepadSnapshot direction in new[]
+        {
+            Snapshot(dpadUp: true),
+            Snapshot(dpadDown: true),
+            Snapshot(dpadLeft: true),
+            Snapshot(dpadRight: true)
+        })
+        {
+            soldierButton.Focus(NavigationMethod.Directional);
+            await SkipFramesAsync(1);
+            await TapAsync(reader, direction);
+            IInputElement? focused = window.FocusManager?.GetFocusedElement();
+            Assert.That(focused, Is.Not.SameAs(leaderButton), "Item cursor moved onto a unit that cannot take the potion.");
+            Assert.That(
+                focused == soldierButton ||
+                focused == FindEquipmentButton(LeaderEquipmentSlot.Battle1) ||
+                focused == battleSlot,
+                Is.True,
+                "Item cursor left the cells that can take the potion.");
+        }
+
+        soldierButton.Focus(NavigationMethod.Directional);
+        await SkipFramesAsync(1);
+        await TapAsync(reader, Snapshot(dpadLeft: true));
+        Assert.That(
+            window.FocusManager?.GetFocusedElement() == FindEquipmentButton(LeaderEquipmentSlot.Battle1) ||
+            window.FocusManager?.GetFocusedElement() == battleSlot,
+            Is.True,
+            "Left from the wounded unit did not move to a leader battle slot.");
+
+        FindItemButton(firstPotion.Id).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.TargetedItemId is null && partyTab.GiftItemId is null, "Cross on the selected potion did not clear it.");
+
+        FindItemButton(firstPotion.Id).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.GiftItemId == firstPotion.Id);
+        await TapAsync(reader, Snapshot(b: true));
+        await WaitUntilAsync(() => partyTab.TargetedItemId is null && partyTab.GiftItemId is null, "B did not clear the selected potion.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(management));
+
+        FindItemButton(firstPotion.Id).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.GiftItemId == firstPotion.Id);
+        FindEquipmentButton(LeaderEquipmentSlot.Battle1).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Equipment[LeaderEquipmentSlot.Battle1]?.Id == firstPotion.Id,
+            "Cross on a battle slot did not hand the potion to the leader.");
+        Assert.That(partyTab.TargetedItemId, Is.Null);
+        Assert.That(partyTab.GiftItemId, Is.Null);
+        Assert.That(session.World.State.Stacks[stack.Id].Units[GridPosition.FrontCenter]!.Hitpoints, Is.LessThan(35));
+
+        FindItemButton(secondPotion.Id).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.TargetedItemId == secondPotion.Id);
+        FindSlotButton(GridPosition.FrontBottom).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        Assert.That(partyTab.TargetedItemId, Is.EqualTo(secondPotion.Id), "Cross on a unit that cannot take the potion cleared the selection.");
+        Assert.That(session.World.State.Stacks[stack.Id].Units[GridPosition.FrontBottom]!.Hitpoints, Is.EqualTo(100));
+
+        FindSlotButton(GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Units[GridPosition.FrontCenter]!.Hitpoints == 35,
+            "Cross on the wounded soldier did not apply the potion.");
+        Assert.That(partyTab.TargetedItemId, Is.Null);
+        Assert.That(partyTab.GiftItemId, Is.Null);
+
+        FindItemButton(weaponItem.Id).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(() => partyTab.GiftItemId == weaponItem.Id, "Cross did not select the weapon.");
+        await WaitUntilAsync(
+            () => window.FocusManager?.GetFocusedElement() == FindEquipmentButton(LeaderEquipmentSlot.Artifact1),
+            "Selecting a weapon did not focus an artifact slot.");
+        Assert.That(partyTab.TargetedItemId, Is.Null);
+        Assert.That(partyTab.UnitGrid.Slots.All(slot => !slot.IsHighlighted), Is.True);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Artifact1).IsHighlighted, Is.True);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Artifact2).IsHighlighted, Is.True);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Battle1).IsHighlighted, Is.False);
+        Assert.That(partyTab.Equipment.Slots.First(slot => slot.Slot == LeaderEquipmentSlot.Battle2).IsHighlighted, Is.False);
+        Assert.That(partyTab.InventoryTransfer.Inventory.Items.Single(item => item.ItemId == weaponItem.Id).IsSelected, Is.True);
+
+        Button artifact1 = FindEquipmentButton(LeaderEquipmentSlot.Artifact1);
+        Button artifact2 = FindEquipmentButton(LeaderEquipmentSlot.Artifact2);
+        foreach (GamepadSnapshot direction in new[]
+        {
+            Snapshot(dpadUp: true),
+            Snapshot(dpadDown: true),
+            Snapshot(dpadLeft: true),
+            Snapshot(dpadRight: true)
+        })
+        {
+            artifact1.Focus(NavigationMethod.Directional);
+            await SkipFramesAsync(1);
+            await TapAsync(reader, direction);
+            Assert.That(
+                window.FocusManager?.GetFocusedElement() == artifact1 ||
+                window.FocusManager?.GetFocusedElement() == artifact2,
+                Is.True,
+                "Weapon cursor moved off the leader artifact slots.");
+        }
+
+        artifact1.Focus(NavigationMethod.Directional);
+        await SkipFramesAsync(1);
+        await TapAsync(reader, Snapshot(dpadRight: true));
+        Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(artifact2), "Right did not move between artifact slots.");
+
+        FindSlotButton(GridPosition.FrontCenter).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        Assert.That(partyTab.GiftItemId, Is.EqualTo(weaponItem.Id));
+        Assert.That(partyTab.UnitGrid.Slots.All(slot => !slot.IsSelected), Is.True, "Cross on a unit equipped the artifact or started a move.");
+
+        reader.Snapshot = Snapshot(rightTrigger: true);
+        await WaitForPollAsync(reader);
+        Assert.That(partyView.ActionWheel.IsVisible, Is.False, "R2 opened a wheel while an item was selected.");
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+
+        FindEquipmentButton(LeaderEquipmentSlot.Artifact1).Focus();
+        await SkipFramesAsync(2);
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () => session.World.State.Stacks[stack.Id].Equipment[LeaderEquipmentSlot.Artifact1]?.Id == weaponItem.Id,
+            "Cross on an artifact slot did not hand the weapon to the leader.");
+        Assert.That(partyTab.GiftItemId, Is.Null);
+        Assert.That(session.World.State.Stacks[stack.Id].Inventory.Items.Any(item => item.Id == weaponItem.Id), Is.False);
     }
 
     [AvaloniaTest]
@@ -2559,7 +2912,9 @@ public sealed class GamepadControllerTests
         await OpenFromRadialMenuAsync<CityTabViewModel>(Snapshot());
         await OpenFromRadialMenuAsync<BuildingTabViewModel>(Snapshot(stickX: 24000, stickY: -24000));
         await OpenFromRadialMenuAsync<SpellbookTabViewModel>(Snapshot(stickX: -24000, stickY: 24000));
-        await OpenFromRadialMenuAsync<QuestTabViewModel>(Snapshot(dpadDown: true));
+        await OpenFromRadialMenuAsync<QuestTabViewModel>(Snapshot(
+            stickX: (int)Math.Round(25000 * Math.Cos(-Math.PI / 2 + 3 * Math.Tau / 7)),
+            stickY: (int)Math.Round(25000 * Math.Sin(-Math.PI / 2 + 3 * Math.Tau / 7))));
 
         async Task OpenFromRadialMenuAsync<TTab>(GamepadSnapshot direction)
         {
@@ -3147,6 +3502,18 @@ public sealed class GamepadControllerTests
         await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after canceling instant resolve.");
 
         Assert.That(gameModel.Snapshot.BattleState!.CurrentUnitId, Is.EqualTo(leaderId));
+        await AimWheelAsync(turnMenu: true, index: 4);
+        Assert.That(WheelTitle(), Is.EqualTo(LeaderEquipmentSlotFormatter.FormatName(LeaderEquipmentSlot.Battle1)));
+        await AimWheelAsync(turnMenu: true, index: 5);
+        Assert.That(WheelTitle(), Is.EqualTo(LeaderEquipmentSlotFormatter.FormatName(LeaderEquipmentSlot.Battle2)));
+        Assert.That(battleView.ActionWheel.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "1"), Is.True);
+        Assert.That(battleView.ActionWheel.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "2"), Is.True);
+        await TapAsync(reader, Snapshot(a: true));
+        Assert.That(battleView.IsRadialMenuOpen, Is.True, "Cross confirmed an empty battle item slot.");
+        Assert.That(gameModel.Snapshot.BattleState!.CurrentUnitId, Is.EqualTo(leaderId));
+        await TapAsync(reader, Snapshot(b: true));
+        Assert.That(battleView.IsRadialMenuOpen, Is.False);
+
         await ConfirmWheelAsync(turnMenu: true, index: 0);
         await WaitUntilAsync(
             () =>
@@ -3196,16 +3563,269 @@ public sealed class GamepadControllerTests
 
         async Task ConfirmWheelAsync(bool turnMenu, int index)
         {
-            reader.Snapshot = turnMenu ? Snapshot(rightTrigger: true) : Snapshot(leftTrigger: true);
-            await WaitUntilAsync(() => battleView.IsRadialMenuOpen, turnMenu ? "R2 did not open the radial menu." : "L2 did not open the radial menu.");
-            reader.Snapshot = Snapshot();
-            await WaitForPollAsync(reader);
+            await AimWheelAsync(turnMenu, index);
+            await TapAsync(reader, Snapshot(a: true));
+        }
+
+        async Task AimWheelAsync(bool turnMenu, int index)
+        {
+            if (!battleView.IsRadialMenuOpen)
+            {
+                reader.Snapshot = turnMenu ? Snapshot(rightTrigger: true) : Snapshot(leftTrigger: true);
+                await WaitUntilAsync(() => battleView.IsRadialMenuOpen, turnMenu ? "R2 did not open the radial menu." : "L2 did not open the radial menu.");
+                reader.Snapshot = Snapshot();
+                await WaitForPollAsync(reader);
+            }
+
             Assert.That(battleView.IsRadialMenuOpen, Is.True, "The wheel closed when the trigger was released.");
-            double angle = -Math.PI / 2 + index * Math.Tau / 4;
+            Assert.That(battleView.ActionWheel.OptionCount, Is.EqualTo(turnMenu ? 6 : 4));
+            double angle = -Math.PI / 2 + index * Math.Tau / battleView.ActionWheel.OptionCount;
             reader.Snapshot = Snapshot(stickX: (int)Math.Round(25000 * Math.Cos(angle)), stickY: (int)Math.Round(25000 * Math.Sin(angle)));
             await WaitForPollAsync(reader);
             Assert.That(battleView.IsRadialMenuOpen, Is.True);
-            await TapAsync(reader, Snapshot(a: true));
+        }
+
+        string? WheelTitle()
+        {
+            return battleView.ActionWheel.GetVisualDescendants().OfType<TextBlock>().First(text => text.FontSize == 18).Text;
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task BattleScreen_R2RadialMenu_ShowsItemSlotsAndUsesPotion()
+    {
+        using Sandbox sb = Sandbox.Create();
+
+        UnitDefinition leaderDef = TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 60, damage: 10) with
+        {
+            Category = UnitCategory.Leader,
+            LeaderCategory = UnitLeaderCategory.Fighter,
+            Leadership = 1
+        };
+        UnitDefinition allyDef = TestHelpers.SimpleUnitDefinition("ally", maxHitpoints: 50, initiative: 50, damage: 5);
+        UnitDefinition enemyDef = TestHelpers.SimpleUnitDefinition("enemy", maxHitpoints: 30, initiative: 30, damage: 5);
+        ItemDefinition potion = new(
+            new ItemDefinitionId("potion"),
+            new GlobalTextId("Healing Potion"),
+            new GlobalTextId("Heals 30 hit points"),
+            ItemCategory.PotionHeal,
+            WorldResourceSet.Empty,
+            EquipmentModifierId: null,
+            EquipmentAttackId: null,
+            Effect: new HealItemEffect(30),
+            AnimationUnitId: null);
+        ItemDefinition elixir = new(
+            new ItemDefinitionId("elixir"),
+            new GlobalTextId("Elixir"),
+            new GlobalTextId("Heals 10 hit points"),
+            ItemCategory.PotionHeal,
+            WorldResourceSet.Empty,
+            EquipmentModifierId: null,
+            EquipmentAttackId: null,
+            Effect: new HealItemEffect(10),
+            AnimationUnitId: null);
+
+        GlobalVariables globals = new() { BattleInitiativeVariance = 0, BattleDamageVariance = 0 };
+        WorldMap map = TestHelpers.SimpleMap(1, 1);
+        WorldPlayer player = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+
+        (GameSession session, IEngineContext engine) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithGlobals(globals)
+            .WithDefinition(leaderDef)
+            .WithDefinition(allyDef)
+            .WithDefinition(enemyDef)
+            .WithDefinition(potion)
+            .WithDefinition(elixir)
+            .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
+            .WithPlayer(player)
+            .BuildSession();
+
+        GameModel gameModel = cleanupList.Add(new GameModel(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance));
+
+        BattleUnitId leaderId = new(1);
+        BattleUnitId allyId = new(2);
+        BattleUnitId enemyId = new(3);
+        BattleUnit leader = TestHelpers.SimpleBattleUnit(leaderId, null, leaderDef.Id, BattleSide.Attacker, hitpoints: 100);
+        BattleUnit ally = TestHelpers.SimpleBattleUnit(allyId, null, allyDef.Id, BattleSide.Attacker, hitpoints: 20);
+        BattleUnit enemy = TestHelpers.SimpleBattleUnit(enemyId, null, enemyDef.Id, BattleSide.Defender, hitpoints: 30);
+
+        BattleState battleState = new BattleStateBuilder(engine.Definitions)
+            .Add(leader)
+            .Add(ally)
+            .Add(enemy)
+            .AddItem(new BattleItem(BattleSide.Attacker, LeaderEquipmentSlot.Battle1, potion.Id, Charges: null, Used: false))
+            .AddItem(new BattleItem(BattleSide.Attacker, LeaderEquipmentSlot.Battle2, elixir.Id, Charges: null, Used: false))
+            .Build(
+                new BattleModifiers(
+                    new BattleSideModifiers(ExperiencePercent: 0, AccuracyBonus: 0, RandomDamageBonus: 0, CanRetreat: true),
+                    BattleSideModifiers.None),
+                TestHelpers.SimpleBattleInfo());
+
+        EngineContext battleEngine = new(new RandomProvider(0), engine.Definitions, engine.UnitStats, GameScenarioProvider.Empty, globals);
+        await gameModel.RunAsync(() =>
+        {
+            gameModel.Session.StartBattle(new BattleSession(
+                battleEngine,
+                battleState,
+                NullBattleUnitUpgradeResolver.Instance,
+                _ => { },
+                isAttackerAi: false,
+                isDefenderAi: true,
+                canAutoResolve: true,
+                new WorldPosition(0, 0)));
+        });
+        BattleModel battle = Assert.NotNull(gameModel.ActiveBattle);
+
+        TestAssetProviderBuilder assetBuilder = new();
+        Sprite sprite = assetBuilder.CreateSprite(SKColors.Gray, 80, 120);
+        Sprite depthSprite = assetBuilder.CreateSprite(SKColors.Gray, 80, 120);
+        Sprite background = sprite with { Depth = depthSprite.Image, Normal = depthSprite.Image, Albedo = depthSprite.Image };
+        Animation animation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: null, SecondTriggerFrame: null),
+            [sprite]);
+        Animation attackAnimation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 1, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: 1, SecondTriggerFrame: 0),
+            [sprite]);
+        Animation potionAnimation = assetBuilder.CreateAnimation(
+            new AssetAnimationMetadata(FrameCount: 8, Width: 80, Height: 120, OffsetX: 0, OffsetY: 0, TriggerFrame: 4, SecondTriggerFrame: null),
+            [sprite]);
+        TestAssetProvider testAssets = cleanupList.Add(assetBuilder
+            .ResolveSprite(key => key is AssetSpriteKey.BattleBackground ? background : sprite, long.MaxValue)
+            .ResolveAnimation(key => key switch
+            {
+                AssetAnimationKey.BattleUnit { Pose: AssetAnimationKey.BattleUnitPose.Attack } => attackAnimation,
+                AssetAnimationKey.BattleEffect.Item => potionAnimation,
+                AssetAnimationKey.BattleEffect => null,
+                _ => animation
+            }, long.MaxValue)
+            .ResolveSound(_ => null, long.MaxValue)
+            .Build());
+
+        NullAudioPlayer audioPlayer = new();
+        GameViewModel gameViewModel = new TestGameViewModelBuilder()
+            .WithAssets(testAssets)
+            .WithAudioPlayer(audioPlayer)
+            .WithSaveStore(new GameSaveStore(sb.GetPath("saves"), 10))
+            .WithLeaderStore(new LeaderStore(sb.GetPath("leaders")))
+            .WithSettingsStore(new GameSettingsStore(sb.GetPath("config")))
+            .Build();
+
+        GameView window = new()
+        {
+            DataContext = gameViewModel,
+            WindowState = WindowState.Normal,
+            SizeToContent = SizeToContent.Manual,
+            Width = 1366,
+            Height = 768
+        };
+        AssetScope.SetAssets(window, testAssets);
+        AudioScope.SetAudio(window, audioPlayer);
+
+        FakeGamepadStateReader reader = new();
+        GamepadController controller = new(
+            window,
+            reader,
+            timeProvider: new TestTimeProvider(DateTimeOffset.UtcNow, TimeZoneInfo.Utc));
+
+        cleanupList.Add(controller);
+        cleanupList.Add(new ActionDisposable(() =>
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }));
+        cleanupList.Add(gameViewModel);
+
+        BattleScreenViewModel battleVm = new(
+            gameModel,
+            battle,
+            gameViewModel,
+            testAssets,
+            NullAssetPreloader.Instance,
+            MusicQueue.Create([new AssetSoundKey.BattleMusic(Variant: 0) { ModId = null }], isLooping: true),
+            new RandomProvider(0));
+
+        window.Show();
+        gameViewModel.ShowScreen(battleVm);
+        await battleVm.CompleteTransitionAsync();
+        await WaitUntilAsync(() => window.GetVisualDescendants().OfType<BattleScreenView>().Any(), "BattleScreenView did not attach.");
+        BattleScreenView battleView = window.GetVisualDescendants().OfType<BattleScreenView>().First();
+        battleView.Battlefield.IsVisible = false;
+        await SkipFramesAsync(2);
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(battleVm), (gameViewModel.TopScreen as ErrorScreenViewModel)?.Message ?? gameViewModel.TopScreen?.GetType().Name);
+        Assert.That(gameModel.Snapshot.BattleState!.CurrentUnitId, Is.EqualTo(leaderId));
+        Assert.That(gameModel.Snapshot.BattleState.GetUnit(allyId).Hitpoints, Is.EqualTo(20));
+
+        AssetSpriteKey potionIcon = ItemIconResolver.Resolve(gameModel.Definitions, potion.Id);
+        AssetSpriteKey elixirIcon = ItemIconResolver.Resolve(gameModel.Definitions, elixir.Id);
+
+        await AimAsync(4);
+        Assert.That(WheelTitle(), Is.EqualTo("Healing Potion"));
+        Assert.That(VisibleDetail(), Does.Contain("Heals 30 hit points"));
+        await AimAsync(5);
+        Assert.That(WheelTitle(), Is.EqualTo("Elixir"));
+        Assert.That(VisibleDetail(), Does.Contain("Heals 10 hit points"));
+        Assert.That(battleView.ActionWheel.GetVisualDescendants().OfType<SpriteVisual>().Any(visual => visual.SpriteKey == potionIcon), Is.True);
+        Assert.That(battleView.ActionWheel.GetVisualDescendants().OfType<SpriteVisual>().Any(visual => visual.SpriteKey == elixirIcon), Is.True);
+        await TapAsync(reader, Snapshot(b: true));
+
+        await AimAsync(4);
+        await TapAsync(reader, Snapshot(a: true));
+        Assert.That(battleView.IsRadialMenuOpen, Is.False, "Confirming the potion left the wheel open.");
+        Assert.That(battleVm.ItemPromptText, Is.Not.Null);
+        Assert.That(gameModel.Snapshot.BattleState.GetUnit(allyId).Hitpoints, Is.EqualTo(20));
+
+        await TapAsync(reader, Snapshot(b: true));
+        await WaitUntilAsync(() => battleVm.ItemPromptText is null, "Circle did not cancel the potion target.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(battleVm));
+        Assert.That(gameModel.Snapshot.BattleState.CurrentUnitId, Is.EqualTo(leaderId));
+
+        await AimAsync(4);
+        await TapAsync(reader, Snapshot(a: true));
+        await TapAsync(reader, Snapshot(a: true));
+        await WaitUntilAsync(
+            () =>
+            {
+                battleVm.CompleteAnimation(TimeSpan.Zero);
+                if (gameViewModel.TopScreen is ErrorScreenViewModel err)
+                {
+                    Assert.Fail(err.Message);
+                }
+
+                BattleState? state = gameModel.Snapshot.BattleState;
+                return state is not null &&
+                    state.GetUnit(allyId).Hitpoints == 50 &&
+                    state.Items.Any(item => item.Slot == LeaderEquipmentSlot.Battle1 && item.Used) &&
+                    state.Items.Any(item => item.Slot == LeaderEquipmentSlot.Battle2 && !item.Used);
+            },
+            "Cross did not use the potion from battle item I on the wounded ally.");
+
+        async Task AimAsync(int index)
+        {
+            if (!battleView.IsRadialMenuOpen)
+            {
+                reader.Snapshot = Snapshot(rightTrigger: true);
+                await WaitUntilAsync(() => battleView.IsRadialMenuOpen, "R2 did not open the radial menu.");
+                reader.Snapshot = Snapshot();
+                await WaitForPollAsync(reader);
+            }
+
+            Assert.That(battleView.ActionWheel.OptionCount, Is.EqualTo(6));
+            double angle = -Math.PI / 2 + index * Math.Tau / battleView.ActionWheel.OptionCount;
+            reader.Snapshot = Snapshot(stickX: (int)Math.Round(25000 * Math.Cos(angle)), stickY: (int)Math.Round(25000 * Math.Sin(angle)));
+            await WaitForPollAsync(reader);
+        }
+
+        string? WheelTitle()
+        {
+            return battleView.ActionWheel.GetVisualDescendants().OfType<TextBlock>().First(text => text.FontSize == 18).Text;
+        }
+
+        string VisibleDetail()
+        {
+            return string.Join(
+                '\n',
+                battleView.ActionWheel.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsVisible).Select(text => text.Text));
         }
     }
 
@@ -3357,6 +3977,26 @@ public sealed class GamepadControllerTests
             () => battleVm.SelectedTargetTile == new BattleGridTile(BattleSide.Defender, GridPosition.FrontTop),
             "Archer's initial gamepad target should be enemy1 (Defender FrontTop).");
         Assert.That(battleVm.TargetUnit?.UnitId, Is.EqualTo(enemy1Id));
+
+        reader.Snapshot = Snapshot(y: true);
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(
+            () => battleVm.InspectedUnit is not null,
+            "Triangle did not show the targeted unit description.");
+        Assert.That(
+            battleView.GetVisualDescendants().Any(visual =>
+                visual is Avalonia.Controls.Primitives.Popup
+                {
+                    IsOpen: true,
+                    DataContext: BattleGridUnitViewModel { UnitId: var id }
+                } && id == enemy1Id),
+            Is.True,
+            "Triangle did not open the unit description popup.");
+        reader.Snapshot = Snapshot();
+        await WaitForPollAsync(reader);
+        await WaitUntilAsync(
+            () => battleVm.InspectedUnit is null,
+            "Releasing Triangle did not hide the unit description.");
 
         await TapAsync(reader, Snapshot(dpadLeft: true));
         await SkipFramesAsync(2);
@@ -3962,8 +4602,10 @@ public sealed class GamepadControllerTests
         Assert.That(worldView.Navigation.IsEffectivelyVisible, Is.False);
         Assert.That(worldView.EndTurn.IsEffectivelyVisible, Is.False);
         Assert.That(worldView.ActionWheel.GetVisualDescendants().OfType<IconVisual>().Select(icon => icon.Moniker),
-            Is.SupersetOf(new[] { IconMoniker.Home, IconMoniker.Buildings, IconMoniker.Stack, IconMoniker.Banner,
+            Is.SupersetOf(new[] { IconMoniker.Home, IconMoniker.Buildings, IconMoniker.Banner,
                 IconMoniker.Quest, IconMoniker.Spellbook, IconMoniker.SaveGame, IconMoniker.LoadGame }));
+        Assert.That(worldView.ActionWheel.GetVisualDescendants().OfType<IconVisual>().Select(icon => icon.Moniker),
+            Does.Not.Contain(IconMoniker.Stack));
         Assert.That(worldView.PreviousStackButton.IsEffectivelyVisible, Is.False);
         Assert.That(worldView.NextStackButton.IsEffectivelyVisible, Is.False);
         reader.Snapshot = Snapshot();

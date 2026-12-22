@@ -16,6 +16,7 @@ internal sealed partial class StackTabView : UserControl
     private WorldItemId? focusedItemId;
     private WorldItemId? hoveredItemId;
     private StackTabViewModel? subscribedViewModel;
+    private IDisposable? topLevelKeyDownSubscription;
 
     public StackTabView()
     {
@@ -71,12 +72,21 @@ internal sealed partial class StackTabView : UserControl
     {
         base.OnAttachedToVisualTree(e);
 
+        TopLevel? topLevel = TopLevel.GetTopLevel(this);
+
+        if (topLevel is not null)
+        {
+            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnGamepadKeyDown, RoutingStrategies.Tunnel);
+        }
+
         ScheduleInitialFocus();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        topLevelKeyDownSubscription?.Dispose();
+        topLevelKeyDownSubscription = null;
         RadialMenu.IsVisible = false;
         focusedUnitSlot = null;
         hoveredUnitSlot = null;
@@ -107,7 +117,7 @@ internal sealed partial class StackTabView : UserControl
     internal void OpenRadialMenu()
     {
 
-        if (CurrentViewModel is not { IsSelected: true, TargetedAction: null, TargetedItemId: null } viewModel)
+        if (CurrentViewModel is not { IsSelected: true } viewModel || viewModel.IsTargeting)
         {
             RadialMenu.IsVisible = false;
             return;
@@ -328,6 +338,272 @@ internal sealed partial class StackTabView : UserControl
             e.Handled = true;
 
             ViewModel.InventoryTransfer.TransferItemAsync(item.GroupReference).FileAndForget();
+        }
+    }
+
+    private void OnGamepadKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled ||
+            e.KeyDeviceType != KeyDeviceType.Gamepad ||
+            RadialMenu.IsVisible ||
+            CurrentViewModel is not { IsSelected: true } viewModel ||
+            !ReferenceEquals(viewModel.Screen.Game.TopScreen, viewModel.Screen))
+        {
+            return;
+        }
+
+        if (e.Key == GamepadVirtualKeys.RightShoulder)
+        {
+            CycleInventoryFilter(viewModel, 1);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == GamepadVirtualKeys.LeftShoulder)
+        {
+            CycleInventoryFilter(viewModel, -1);
+            e.Handled = true;
+            return;
+        }
+
+        if ((viewModel.TargetedItemId is not null || viewModel.GiftItemId is not null) &&
+            e.Key is Key.Up or Key.Down or Key.Left or Key.Right)
+        {
+            MoveItemTargetFocus(e.Key);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != Key.Enter ||
+            TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Button button ||
+            !this.IsVisualAncestorOf(button))
+        {
+            return;
+        }
+
+        switch (button.DataContext)
+        {
+            case InventoryItemViewModel item when ReferenceEquals(item.Inventory, viewModel.InventoryTransfer.Inventory):
+                e.Handled = true;
+                viewModel.SelectInventoryItem(item.ItemId);
+                ScheduleInventoryTargetFocus(viewModel);
+                break;
+
+            case LeaderEquipmentSlotViewModel slot when viewModel.CanGiveSelectedItem(slot.Slot):
+                e.Handled = true;
+                viewModel.GiveSelectedItemAsync(slot.Slot).FileAndForget();
+                break;
+        }
+    }
+
+    private void CycleInventoryFilter(StackTabViewModel viewModel, int direction)
+    {
+        InventoryViewModel inventory = viewModel.InventoryTransfer.Inventory;
+        WorldItemId? focusedItemId = null;
+
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is StyledElement { DataContext: InventoryItemViewModel item } &&
+            ReferenceEquals(item.Inventory, inventory))
+        {
+            focusedItemId = item.ItemId;
+        }
+
+        inventory.SelectAdjacentFilter(direction);
+
+        if (focusedItemId is not { } currentId || inventory.Items.Count == 0)
+        {
+            return;
+        }
+
+        WorldItemId targetId = inventory.Items.Any(candidate => candidate.ItemId == currentId)
+            ? currentId
+            : inventory.Items[0].ItemId;
+        Dispatcher.UIThread.Post(() => FocusInventoryItem(targetId), DispatcherPriority.Loaded);
+    }
+
+    private void MoveItemTargetFocus(Key direction)
+    {
+        List<Button> targets = [];
+
+        foreach (Button button in this.GetVisualDescendants().OfType<Button>())
+        {
+            if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled)
+            {
+                continue;
+            }
+
+            if (button.DataContext is UnitGridSlotViewModel { IsHighlighted: true } ||
+                button.DataContext is LeaderEquipmentSlotViewModel { IsHighlighted: true })
+            {
+                targets.Add(button);
+            }
+        }
+
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        Visual? current = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+
+        if (current is Button currentButton && targets.Contains(currentButton))
+        {
+            if (FindItemTargetInDirection(currentButton, targets, direction) is { } next)
+            {
+                next.Focus(NavigationMethod.Directional);
+            }
+
+            return;
+        }
+
+        if (current is not null && FindItemTargetInDirection(current, targets, direction) is { } toward)
+        {
+            toward.Focus(NavigationMethod.Directional);
+            return;
+        }
+
+        targets[0].Focus(NavigationMethod.Directional);
+    }
+
+    private Button? FindItemTargetInDirection(Visual origin, IReadOnlyList<Button> targets, Key direction)
+    {
+        if (!TryGetCenter(origin, out Point from))
+        {
+            return null;
+        }
+
+        (double dirX, double dirY) = direction switch
+        {
+            Key.Left => (-1d, 0d),
+            Key.Right => (1d, 0d),
+            Key.Up => (0d, -1d),
+            Key.Down => (0d, 1d),
+            _ => (0d, 0d)
+        };
+
+        Button? best = null;
+        double bestScore = double.MaxValue;
+
+        foreach (Button candidate in targets)
+        {
+            if (ReferenceEquals(candidate, origin) || !TryGetCenter(candidate, out Point center))
+            {
+                continue;
+            }
+
+            double dx = center.X - from.X;
+            double dy = center.Y - from.Y;
+            double primary = dx * dirX + dy * dirY;
+
+            if (primary <= 0.5)
+            {
+                continue;
+            }
+
+            double secondary = Math.Abs(dx * dirY - dy * dirX);
+            double score = secondary * 4 + primary;
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+
+        return best;
+    }
+
+    private bool TryGetCenter(Visual visual, out Point center)
+    {
+        Point? point = visual.TranslatePoint(new Point(visual.Bounds.Width / 2, visual.Bounds.Height / 2), this);
+
+        if (point is not { } value)
+        {
+            center = default;
+            return false;
+        }
+
+        center = value;
+        return true;
+    }
+
+    private void FocusInventoryItem(WorldItemId itemId)
+    {
+        if (!this.IsAttachedToVisualTree())
+        {
+            return;
+        }
+
+        foreach (Button button in this.GetVisualDescendants().OfType<Button>())
+        {
+            if (button.IsEffectivelyVisible &&
+                button.IsEffectivelyEnabled &&
+                button.DataContext is InventoryItemViewModel item &&
+                item.ItemId == itemId)
+            {
+                button.Focus(NavigationMethod.Directional);
+                return;
+            }
+        }
+    }
+
+    private void ScheduleInventoryTargetFocus(StackTabViewModel viewModel)
+    {
+        if (!viewModel.IsTargeting)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => FocusInventoryTarget(viewModel), DispatcherPriority.Loaded);
+    }
+
+    private void FocusInventoryTarget(StackTabViewModel viewModel)
+    {
+        if (!viewModel.IsTargeting || !this.IsAttachedToVisualTree())
+        {
+            return;
+        }
+
+        Button? unitButton = null;
+        int bestRow = int.MaxValue;
+        int bestColumn = int.MaxValue;
+
+        foreach (Button button in this.GetVisualDescendants().OfType<Button>())
+        {
+            if (button.IsEffectivelyVisible &&
+                button.IsEffectivelyEnabled &&
+                button.DataContext is UnitGridSlotViewModel { IsHighlighted: true } slot &&
+                (slot.Row < bestRow || (slot.Row == bestRow && slot.Column < bestColumn)))
+            {
+                unitButton = button;
+                bestRow = slot.Row;
+                bestColumn = slot.Column;
+            }
+        }
+
+        if (unitButton is not null)
+        {
+            unitButton.Focus(NavigationMethod.Directional);
+            return;
+        }
+
+        foreach (LeaderEquipmentSlotViewModel equipment in viewModel.Equipment.Slots)
+        {
+            if (!equipment.IsHighlighted)
+            {
+                continue;
+            }
+
+            foreach (Button button in this.GetVisualDescendants().OfType<Button>())
+            {
+                if (button.IsEffectivelyVisible &&
+                    button.IsEffectivelyEnabled &&
+                    button.DataContext is LeaderEquipmentSlotViewModel slot &&
+                    slot.Slot == equipment.Slot)
+                {
+                    button.Focus(NavigationMethod.Directional);
+                    return;
+                }
+            }
         }
     }
 

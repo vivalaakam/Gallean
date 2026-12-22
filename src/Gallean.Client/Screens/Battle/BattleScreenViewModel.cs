@@ -616,6 +616,19 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
         }
     }
 
+    internal BattleItem? FindCurrentBattleItem(LeaderEquipmentSlot slot)
+    {
+        foreach (BattleItem item in State.Items)
+        {
+            if (item.Side == State.CurrentUnit.Side && item.Slot == slot)
+            {
+                return item;
+            }
+        }
+
+        return null;
+    }
+
     [RelayCommand(CanExecute = nameof(CanToggleAutoBattle), AllowConcurrentExecutions = true)]
     private async Task ToggleAutoBattleAsync()
     {

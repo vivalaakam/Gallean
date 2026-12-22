@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using System.Windows.Input;
 
 namespace Gallean.Client;
 
@@ -15,6 +16,8 @@ internal sealed partial class BattleScreenView : UserControl
 
     private BattleScreenViewModel? subscribedViewModel;
     private IDisposable? topLevelKeyDownSubscription;
+    private IDisposable? topLevelKeyUpSubscription;
+    private bool gamepadUnitDetailsOpen;
 
     public BattleScreenView()
     {
@@ -55,6 +58,7 @@ internal sealed partial class BattleScreenView : UserControl
         if (topLevel is not null)
         {
             topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
+            topLevelKeyUpSubscription = topLevel.AddDisposableHandler(KeyUpEvent, OnKeyUpTunnel, RoutingStrategies.Tunnel);
         }
 
         CurrentViewModel?.SetGamepadConnected(GamepadScope.GetIsConnected(this));
@@ -66,6 +70,9 @@ internal sealed partial class BattleScreenView : UserControl
 
         topLevelKeyDownSubscription?.Dispose();
         topLevelKeyDownSubscription = null;
+        topLevelKeyUpSubscription?.Dispose();
+        topLevelKeyUpSubscription = null;
+        HideGamepadUnitDetails();
         CurrentViewModel?.SetGamepadConnected(false);
         RadialMenu.IsVisible = false;
     }
@@ -102,7 +109,9 @@ internal sealed partial class BattleScreenView : UserControl
                 new(IconMoniker.Wait, TextKey.For("Wait").Translation, viewModel.WaitCommand),
                 new(IconMoniker.Skip, TextKey.For("Skip").Translation, viewModel.SkipCommand),
                 new(IconMoniker.Retreat, TextKey.For("Retreat").Translation, viewModel.RetreatCommand),
-                new(IconMoniker.Defend, TextKey.For("Defend").Translation, viewModel.DefendCommand)
+                new(IconMoniker.Defend, TextKey.For("Defend").Translation, viewModel.DefendCommand),
+                BattleItemOption(viewModel, LeaderEquipmentSlot.Battle1, "1"),
+                BattleItemOption(viewModel, LeaderEquipmentSlot.Battle2, "2")
             ]);
             return;
         }
@@ -114,6 +123,37 @@ internal sealed partial class BattleScreenView : UserControl
             new(IconMoniker.Exchange, TextKey.For("Switch sides").Translation, viewModel.SwitchSidesCommand),
             new(IconMoniker.Computer, TextKey.For("Auto-play").Translation, viewModel.ToggleAutoBattleCommand)
         ]);
+    }
+
+    private static RadialOption BattleItemOption(BattleScreenViewModel viewModel, LeaderEquipmentSlot slot, string badge)
+    {
+        bool canUse = false;
+
+        foreach (BattleItemViewModel shown in viewModel.Items)
+        {
+            if (shown.Slot == slot)
+            {
+                canUse = shown.CanUse;
+                break;
+            }
+        }
+
+        ICommand? command = canUse
+            ? slot == LeaderEquipmentSlot.Battle1 ? viewModel.SelectFirstItemCommand : viewModel.SelectSecondItemCommand
+            : null;
+
+        if (viewModel.FindCurrentBattleItem(slot) is not { } item)
+        {
+            return new(IconMoniker.BattleItem, LeaderEquipmentSlotFormatter.FormatName(slot), Command: null, Badge: badge);
+        }
+
+        return new(
+            IconMoniker.BattleItem,
+            ItemFormatter.FormatName(viewModel.GameModel.Definitions, viewModel.GameModel.Texts, item.ItemId, item.Charges),
+            command,
+            Sprite: ItemIconResolver.Resolve(viewModel.GameModel.Definitions, item.ItemId),
+            Description: ItemFormatter.FormatDescription(viewModel.GameModel.Definitions, viewModel.GameModel.Texts, item.ItemId),
+            Badge: badge);
     }
 
     private void OnKeyDownTunnel(object? sender, KeyEventArgs e)
@@ -143,6 +183,18 @@ internal sealed partial class BattleScreenView : UserControl
             return;
         }
 
+        if (e.Key == GamepadVirtualKeys.Triangle)
+        {
+            if (viewModel.SelectedTargetTile is { } tile && viewModel.TryShowUnitDetails(tile))
+            {
+                OpenGamepadUnitDetails(tile);
+                gamepadUnitDetailsOpen = true;
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right)
         {
             viewModel.MoveGamepadTarget(e.Key);
@@ -155,6 +207,59 @@ internal sealed partial class BattleScreenView : UserControl
             viewModel.InvokeGamepadTargetAsync().FileAndForget();
             e.Handled = true;
         }
+    }
+
+    private void OnKeyUpTunnel(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyDeviceType != KeyDeviceType.Gamepad || e.Key != GamepadVirtualKeys.Triangle)
+        {
+            return;
+        }
+
+        if (!gamepadUnitDetailsOpen)
+        {
+            return;
+        }
+
+        HideGamepadUnitDetails();
+        e.Handled = true;
+    }
+
+    private void OpenGamepadUnitDetails(BattleGridTile tile)
+    {
+        foreach (Panel panel in this.GetVisualDescendants().OfType<Panel>())
+        {
+            if (panel.DataContext is BattleGridUnitViewModel unit &&
+                unit.Tile == tile &&
+                panel.Children.OfType<Popup>().Any())
+            {
+                SetDetailsOpen(panel, true);
+                return;
+            }
+        }
+
+        BattlefieldUnitDetails.IsOpen = true;
+    }
+
+    private void HideGamepadUnitDetails()
+    {
+        if (!gamepadUnitDetailsOpen)
+        {
+            return;
+        }
+
+        CurrentViewModel?.HideUnitDetails();
+        BattlefieldUnitDetails.IsOpen = false;
+
+        foreach (Panel panel in this.GetVisualDescendants().OfType<Panel>())
+        {
+            if (panel.DataContext is BattleGridUnitViewModel)
+            {
+                SetDetailsOpen(panel, false);
+            }
+        }
+
+        gamepadUnitDetailsOpen = false;
     }
 
     private void OnBattlefieldPointerPressed(object? sender, PointerPressedEventArgs e)

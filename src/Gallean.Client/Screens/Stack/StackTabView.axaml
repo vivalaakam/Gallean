@@ -320,14 +320,30 @@
                           Classes.highlighted="{Binding IsHighlighted}">
             <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,Auto" Margin="6,2" x:DataType="local:InventoryViewModel">
               <local:OutlinedTextBlock Grid.Row="0" Grid.Column="0" Text="{local:Text 'Party inventory'}" Classes="panel-title" Height="40" />
-              <Grid Grid.Row="0" Grid.Column="1" Classes="inventory-filter-box" RowDefinitions="Auto,0">
+              <Grid Grid.Row="0" Grid.Column="1" Classes="inventory-filter-box" RowDefinitions="Auto,0" ColumnDefinitions="Auto,*,Auto">
+                <local:GamepadHint Grid.Row="0"
+                                   Grid.Column="0"
+                                   Button="LeftShoulder"
+                                   IconSize="22"
+                                   LeadingSpacing="0"
+                                   Margin="0,0,4,0"
+                                   VerticalAlignment="Center" />
                 <ComboBox Grid.Row="0"
+                          Grid.Column="1"
                           Classes="inventory-filter iron"
                           ItemsSource="{Binding Filters}"
                           SelectedItem="{Binding SelectedFilter}"
                           ItemTemplate="{StaticResource InventoryFilterTemplate}"
                           KeyDown="OnInventoryFilterKeyDown" />
+                <local:GamepadHint Grid.Row="0"
+                                   Grid.Column="2"
+                                   Button="RightShoulder"
+                                   IconSize="22"
+                                   LeadingSpacing="0"
+                                   Margin="4,0,0,0"
+                                   VerticalAlignment="Center" />
                 <ItemsControl Grid.Row="1"
+                              Grid.ColumnSpan="3"
                               Classes="inventory-filter-width"
                               ItemsSource="{Binding AllFilters}"
                               ItemTemplate="{StaticResource InventoryFilterWidthTemplate}" />

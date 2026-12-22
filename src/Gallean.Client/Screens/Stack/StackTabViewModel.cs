@@ -78,13 +78,18 @@ internal sealed partial class StackTabViewModel
     public partial WorldItemId? TargetedItemId { get; private set; }
 
     [ObservableProperty]
+    public partial WorldItemId? GiftItemId { get; private set; }
+
+    [ObservableProperty]
     public partial string? TargetingPromptText { get; private set; }
 
-    public bool IsTargeting => TargetedAction is not null || TargetedItemId is not null;
+    public bool IsTargeting => TargetedAction is not null || TargetedItemId is not null || GiftItemId is not null;
 
     partial void OnTargetedActionChanged(UnitActionType? value) => OnPropertyChanged(nameof(IsTargeting));
 
     partial void OnTargetedItemIdChanged(WorldItemId? value) => OnPropertyChanged(nameof(IsTargeting));
+
+    partial void OnGiftItemIdChanged(WorldItemId? value) => OnPropertyChanged(nameof(IsTargeting));
 
     async Task IInventoryProvider.InvokeItemAsync(InventorySlotReference source)
     {
@@ -300,6 +305,64 @@ internal sealed partial class StackTabViewModel
         RefreshView();
     }
 
+    internal void SelectInventoryItem(WorldItemId itemId)
+    {
+        if (currentStack is null)
+        {
+            return;
+        }
+
+        if (TargetedItemId == itemId || GiftItemId == itemId)
+        {
+            CancelTargeting();
+            return;
+        }
+
+        TargetedAction = null;
+        TargetedItemId = null;
+        GiftItemId = null;
+        unitSelection.ClearSelection();
+
+        bool useOnUnit = CanUseItemOnUnit(itemId);
+        bool giveToLeader = Enum.GetValues<LeaderEquipmentSlot>().Any(slot => CanEquipItemInSlot(itemId, slot));
+
+        if (!useOnUnit && !giveToLeader)
+        {
+            RefreshView();
+            return;
+        }
+
+        GiftItemId = giveToLeader ? itemId : null;
+
+        if (useOnUnit)
+        {
+            BeginUseItem(itemId);
+            return;
+        }
+
+        RefreshView();
+    }
+
+    internal bool CanGiveSelectedItem(LeaderEquipmentSlot slot)
+    {
+        return GiftItemId is { } itemId &&
+               currentStack is { } stack &&
+               FindStackItem(stack, itemId) is { } item &&
+               !GameModel.World.DryRunCommand(new WorldEquipItemCommand(stack.Id, item.Id, slot)).Failed;
+    }
+
+    internal async Task GiveSelectedItemAsync(LeaderEquipmentSlot slot)
+    {
+        if (GiftItemId is not { } itemId || !CanGiveSelectedItem(slot))
+        {
+            return;
+        }
+
+        GiftItemId = null;
+        TargetedItemId = null;
+        await EquipItemInSlotAsync(itemId, slot);
+    }
+
     internal bool CanUseItemOnUnit(WorldItemId itemId)
     {
         return !IsTargeting &&
@@ -428,19 +491,21 @@ internal sealed partial class StackTabViewModel
 
         if (TargetedItemId is { } itemId)
         {
-            if (currentStack is not null)
+            if (currentStack is not null &&
+                FindStackItem(currentStack, itemId) is { } item &&
+                BuildUseItemHighlight(currentStack, item).Contains(target.Position))
             {
-                WorldItem? item = FindStackItem(currentStack, itemId);
-
-                if (item is not null)
-                {
-                    await UseItemOnUnitAsync(currentStack, item, target.Position);
-                }
-
+                await UseItemOnUnitAsync(currentStack, item, target.Position);
                 TargetedItemId = null;
+                GiftItemId = null;
                 RefreshView();
             }
 
+            return true;
+        }
+
+        if (GiftItemId is not null)
+        {
             return true;
         }
 
@@ -580,7 +645,15 @@ internal sealed partial class StackTabViewModel
         }
         else if (TargetedItemId is { } itemId)
         {
-            TargetingPromptText = FormatItemTargetingPrompt(stack, itemId);
+            string? usePrompt = FormatItemTargetingPrompt(stack, itemId);
+            string? giftPrompt = GiftItemId == itemId ? FormatGiftPrompt(stack, itemId) : null;
+            TargetingPromptText = usePrompt is null ? giftPrompt
+                : giftPrompt is null ? usePrompt
+                : $"{usePrompt}\n{giftPrompt}";
+        }
+        else if (GiftItemId is { } giftId)
+        {
+            TargetingPromptText = FormatGiftPrompt(stack, giftId);
         }
         else
         {
@@ -596,7 +669,8 @@ internal sealed partial class StackTabViewModel
             new WorldInventory(stack.Inventory.Items.RemoveRange(bagItems)),
             new WorldInventory(bagItems),
             WorldState.Players[ViewPlayerId].Resources,
-            BuildTransferHighlight(stack, dragged));
+            BuildTransferHighlight(stack, dragged),
+            GiftItemId ?? TargetedItemId);
 
         StackLeaderViewModel leader = StackLeaderViewModel.Create(
             Screen, stack, stackInfo, WorldState.Players[stack.OwnerId], GameModel.Definitions, GameModel.Texts, GameModel.Stats);
@@ -726,12 +800,11 @@ internal sealed partial class StackTabViewModel
     {
         HashSet<LeaderEquipmentSlot> slots = [];
 
-        if (dragged is not IItemDragSourceReference source)
-        {
-            return slots;
-        }
-
-        WorldItem? item = GetItemAt(stack, source);
+        WorldItem? item = dragged is IItemDragSourceReference source
+            ? GetItemAt(stack, source)
+            : GiftItemId is { } giftId
+                ? FindStackItem(stack, giftId)
+                : null;
 
         if (item is null)
         {
@@ -899,7 +972,7 @@ internal sealed partial class StackTabViewModel
 
     public override bool TryCancel()
     {
-        if (TargetedAction is not null || TargetedItemId is not null)
+        if (IsTargeting)
         {
             CancelTargeting();
 
@@ -922,15 +995,17 @@ internal sealed partial class StackTabViewModel
     {
         TargetedAction = null;
         TargetedItemId = null;
+        GiftItemId = null;
         RefreshView();
     }
 
     protected override void OnSelectionChanged(bool isSelected)
     {
-        if (!isSelected && (TargetedAction is not null || TargetedItemId is not null || unitSelection.Selected is not null))
+        if (!isSelected && (IsTargeting || unitSelection.Selected is not null))
         {
             TargetedAction = null;
             TargetedItemId = null;
+            GiftItemId = null;
             unitSelection.ClearSelection();
             RefreshView();
         }
@@ -956,6 +1031,19 @@ internal sealed partial class StackTabViewModel
         string name = GameModel.Texts.GetGlobalText(definition.NameTextId).Text;
 
         return Tr("Select a unit to use {0} on.", name);
+    }
+
+    private string? FormatGiftPrompt(WorldStack stack, WorldItemId itemId)
+    {
+        if (FindStackItem(stack, itemId) is not { } item)
+        {
+            return null;
+        }
+
+        ItemDefinition definition = GameModel.Definitions.GetItem(item.DefinitionId);
+        string name = GameModel.Texts.GetGlobalText(definition.NameTextId).Text;
+
+        return Tr("Hand to leader: {0}", name);
     }
 
     private bool HasActionTarget(UnitActionType type)

@@ -80,7 +80,6 @@ internal sealed partial class WorldScreenView : UserControl
         [
             new(IconMoniker.Home, TextKey.For("Capital").Translation, ViewModel.OpenCapitalCommand),
             new(IconMoniker.Buildings, TextKey.For("Buildings").Translation, ViewModel.OpenBuildingsCommand),
-            new(IconMoniker.Stack, TextKey.For("Party").Translation, ViewModel.OpenStackCommand),
             new(IconMoniker.Banner, TextKey.For("Diplomacy").Translation, ViewModel.OpenDiplomacyCommand),
             new(IconMoniker.Quest, TextKey.For("Quest").Translation, ViewModel.OpenQuestCommand),
             new(IconMoniker.Spellbook, TextKey.For("Spellbook").Translation, ViewModel.OpenSpellbookCommand),
