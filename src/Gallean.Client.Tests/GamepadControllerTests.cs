@@ -2965,7 +2965,7 @@ public sealed class GamepadControllerTests
     }
 
     [AvaloniaTest]
-    public async Task BattleScreen_L2AndR2Chords_WorkEndToEnd()
+    public async Task BattleScreen_L2AndR2RadialMenus_WorkEndToEnd()
     {
         using Sandbox sb = Sandbox.Create();
 
@@ -3122,77 +3122,50 @@ public sealed class GamepadControllerTests
         };
 
         reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, b: true);
-        await WaitForPollAsync(reader);
+        await WaitUntilAsync(() => battleView.IsRadialMenuOpen, "L2 did not open the radial menu.");
         reader.Snapshot = Snapshot();
         await WaitForPollAsync(reader);
+        Assert.That(battleView.IsRadialMenuOpen, Is.True, "The wheel closed when L2 was released.");
+        await TapAsync(reader, Snapshot(b: true));
+        Assert.That(battleView.IsRadialMenuOpen, Is.False, "Circle did not close the radial menu.");
+        Assert.That(gameViewModel.TopScreen, Is.SameAs(battleVm), "Circle closed the battle instead of the wheel.");
 
-        await WaitUntilAsync(() => gameViewModel.TopScreen is BattleLogPopupViewModel, "L2 + Circle did not open battle log.");
+        await ConfirmWheelAsync(turnMenu: false, index: 1);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is BattleLogPopupViewModel, "The battle log sector did not open the log.");
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after closing log.");
 
         BattlePosition initialBattlePosition = gameViewModel.Settings.BattlePosition;
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, a: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await ConfirmWheelAsync(turnMenu: false, index: 2);
         await WaitUntilAsync(
             () => sideSwitchTriggered && gameViewModel.Settings.BattlePosition != initialBattlePosition && battleVm.SideSwitchState is null,
-            "L2 + Cross did not switch battle sides.");
+            "The switch-sides sector did not switch battle sides.");
 
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, y: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "L2 + Triangle did not open instant resolve prompt.");
+        await ConfirmWheelAsync(turnMenu: false, index: 0);
+        await WaitUntilAsync(() => gameViewModel.TopScreen is ConfirmPromptViewModel, "The instant-resolve sector did not open the prompt.");
         gameViewModel.TopScreen!.CloseCommand.Execute(null);
         await WaitUntilAsync(() => gameViewModel.TopScreen == battleVm, "Did not return to battle after canceling instant resolve.");
 
         Assert.That(gameModel.Snapshot.BattleState!.CurrentUnitId, Is.EqualTo(leaderId));
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, y: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await ConfirmWheelAsync(turnMenu: true, index: 0);
         await WaitUntilAsync(
             () =>
             {
                 battleVm.CompleteAnimation(TimeSpan.Zero);
                 return gameModel.Snapshot.BattleState!.CurrentUnitId == allyId;
             },
-            "R2 + Triangle did not execute Wait.");
+            "The wait sector did not execute Wait.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await ConfirmWheelAsync(turnMenu: true, index: 3);
         await WaitUntilAsync(
             () =>
             {
                 battleVm.CompleteAnimation(TimeSpan.Zero);
                 return gameModel.Snapshot.BattleState!.CurrentUnitId == ally2Id;
             },
-            "R2 + Square did not execute Defend.");
+            "The defend sector did not execute Defend.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, b: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await ConfirmWheelAsync(turnMenu: true, index: 1);
         await WaitUntilAsync(
             () =>
             {
@@ -3203,41 +3176,37 @@ public sealed class GamepadControllerTests
                 }
                 return gameModel.Snapshot.BattleState is { } s && s.CurrentUnitId == leaderId;
             },
-            "R2 + Circle did not execute Skip.");
+            "The skip sector did not execute Skip.");
 
-        reader.Snapshot = Snapshot(rightTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(rightTrigger: true, a: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
+        await ConfirmWheelAsync(turnMenu: true, index: 2);
         await WaitUntilAsync(
             () =>
             {
                 battleVm.CompleteAnimation(TimeSpan.Zero);
                 return gameModel.Snapshot.BattleState!.GetUnit(leaderId).IsRetreating();
             },
-            "R2 + Cross did not execute Retreat.");
+            "The retreat sector did not execute Retreat.");
 
         Assert.That(battleVm.IsAutoBattle, Is.False);
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
+        await ConfirmWheelAsync(turnMenu: false, index: 3);
+        await WaitUntilAsync(() => battleVm.IsAutoBattle, "The auto-play sector did not enable auto-battle.");
 
-        await WaitUntilAsync(() => battleVm.IsAutoBattle, "L2 + Square did not enable auto-battle.");
+        await ConfirmWheelAsync(turnMenu: false, index: 3);
+        await WaitUntilAsync(() => !battleVm.IsAutoBattle, "The auto-play sector did not disable auto-battle.");
 
-        reader.Snapshot = Snapshot(leftTrigger: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot(leftTrigger: true, x: true);
-        await WaitForPollAsync(reader);
-        reader.Snapshot = Snapshot();
-        await WaitForPollAsync(reader);
-
-        await WaitUntilAsync(() => !battleVm.IsAutoBattle, "L2 + Square did not disable auto-battle.");
+        async Task ConfirmWheelAsync(bool turnMenu, int index)
+        {
+            reader.Snapshot = turnMenu ? Snapshot(rightTrigger: true) : Snapshot(leftTrigger: true);
+            await WaitUntilAsync(() => battleView.IsRadialMenuOpen, turnMenu ? "R2 did not open the radial menu." : "L2 did not open the radial menu.");
+            reader.Snapshot = Snapshot();
+            await WaitForPollAsync(reader);
+            Assert.That(battleView.IsRadialMenuOpen, Is.True, "The wheel closed when the trigger was released.");
+            double angle = -Math.PI / 2 + index * Math.Tau / 4;
+            reader.Snapshot = Snapshot(stickX: (int)Math.Round(25000 * Math.Cos(angle)), stickY: (int)Math.Round(25000 * Math.Sin(angle)));
+            await WaitForPollAsync(reader);
+            Assert.That(battleView.IsRadialMenuOpen, Is.True);
+            await TapAsync(reader, Snapshot(a: true));
+        }
     }
 
     [AvaloniaTest]
@@ -3831,6 +3800,10 @@ public sealed class GamepadControllerTests
         Assert.That(worldView.QuickcastBar.IsEffectivelyVisible, Is.False);
         Assert.That(cursor.IsCursorHidden, Is.False);
         await TapAsync(reader, Snapshot(dpadRight: true));
+        await WaitUntilAsync(
+            () => worldView.ActionWheel.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                text.Text?.Contains("Heals stack") == true && text.Text.Contains("+20 HP")),
+            "The quickcast wheel did not show the spell description and effect.");
         await TapAsync(reader, Snapshot(a: true));
         await WaitUntilAsync(() => world.QuickcastSlots.Any(slot => slot.SpellId == healId && slot.IsSelected),
             "Cross did not select the spell in slot 2 for casting.");

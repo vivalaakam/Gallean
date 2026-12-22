@@ -101,12 +101,30 @@ internal sealed partial class WorldScreenView : UserControl
                 slot?.Details.Name.Text ?? Tr("Quick cast"),
                 slot?.CastCommand,
                 Sprite: slot?.Details.Icon.Key,
+                Description: SpellWheelText(slot?.Details),
                 Price: slot?.Status.IsPriceVisible == true ? slot.Status.Price : null,
                 Note: slot?.Status.UnavailableReason,
                 Badge: (index + 1).ToString());
         }
 
         RadialMenu.Open(options);
+    }
+
+    private static string? SpellWheelText(SpellDetailsViewModel? details)
+    {
+        if (details is null)
+        {
+            return null;
+        }
+
+        string description = details.Description.Text.Trim();
+        string effect = details.EffectText.Text.Trim();
+        if (description.Length == 0)
+        {
+            return effect.Length == 0 ? null : effect;
+        }
+
+        return effect.Length == 0 ? description : description + "\n" + effect;
     }
 
     internal void UpdateRadialMenu(GamepadSnapshot snapshot)

@@ -143,8 +143,9 @@ internal sealed class GamepadController : IDisposable
             CityTabView? activeCity = isConnected ? GetActiveCityView() : null;
             StackTabView? activeStack = activeCity is null && isConnected ? GetActiveStackView() : null;
             SpellbookTabView? activeSpellbook = isConnected ? GetActiveSpellbookView() : null;
+            BattleScreenView? activeBattle = isConnected ? GetActiveBattleView() : null;
             RadialMenu? actionWheel = isConnected
-                ? activeWorld?.ActionWheel ?? activeCity?.ActionWheel ?? activeStack?.ActionWheel ?? activeSpellbook?.ActionWheel
+                ? activeWorld?.ActionWheel ?? activeCity?.ActionWheel ?? activeStack?.ActionWheel ?? activeSpellbook?.ActionWheel ?? activeBattle?.ActionWheel
                 : null;
             if (!ReferenceEquals(lastActionWheel, actionWheel))
             {
@@ -186,6 +187,7 @@ internal sealed class GamepadController : IDisposable
                 GamepadScope.SetIsGamepadInput(window, true);
             }
 
+            bool closedRadialMenu = false;
             if (radialInput)
             {
                 activeWorld?.World.SetGamepadPanDirection(default);
@@ -195,6 +197,7 @@ internal sealed class GamepadController : IDisposable
                 if (radialSnapshot.B && !wasBPressed)
                 {
                     actionWheel!.IsVisible = false;
+                    closedRadialMenu = true;
                 }
                 else if (openQuickcast)
                 {
@@ -220,6 +223,10 @@ internal sealed class GamepadController : IDisposable
                     else if (activeStack is not null && openHeroMenu)
                     {
                         activeStack.OpenRadialMenu();
+                    }
+                    else if (activeBattle is not null)
+                    {
+                        activeBattle.OpenRadialMenu(forTurn: openHeroMenu);
                     }
                 }
                 else
@@ -282,6 +289,11 @@ internal sealed class GamepadController : IDisposable
 
             foreach (GamepadKeyEvent evt in events)
             {
+                if (closedRadialMenu && !evt.IsUp && evt.Key == Key.Escape)
+                {
+                    continue;
+                }
+
                 Dispatch(evt);
             }
         }
@@ -326,6 +338,16 @@ internal sealed class GamepadController : IDisposable
 
         return gameView.GetTopScreenRoot()?.GetVisualDescendants()
             .OfType<StackTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
+    }
+
+    private BattleScreenView? GetActiveBattleView()
+    {
+        if (window is not GameView { TopScreen: BattleScreenViewModel { IsBattleOver: false, TransitionState: null, SideSwitchState: null } } gameView)
+        {
+            return null;
+        }
+
+        return gameView.GetTopScreenRoot() as BattleScreenView;
     }
 
     private SpellbookTabView? GetActiveSpellbookView()

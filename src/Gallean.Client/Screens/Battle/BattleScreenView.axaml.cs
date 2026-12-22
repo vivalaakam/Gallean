@@ -1,4 +1,3 @@
-using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -20,7 +19,6 @@ internal sealed partial class BattleScreenView : UserControl
     public BattleScreenView()
     {
         InitializeComponent();
-        UpdateChordPanels();
         DragDropBehavior.Attach(this);
 
         Battlefield.AddHandler(PointerPressedEvent, OnBattlefieldPointerPressed, RoutingStrategies.Bubble, true);
@@ -69,6 +67,7 @@ internal sealed partial class BattleScreenView : UserControl
         topLevelKeyDownSubscription?.Dispose();
         topLevelKeyDownSubscription = null;
         CurrentViewModel?.SetGamepadConnected(false);
+        RadialMenu.IsVisible = false;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -79,30 +78,42 @@ internal sealed partial class BattleScreenView : UserControl
         {
             CurrentViewModel?.SetGamepadConnected(GamepadScope.GetIsConnected(this));
         }
-
-        if (change.Property == GamepadScope.IsLeftTriggerHeldProperty || change.Property == GamepadScope.IsRightTriggerHeldProperty ||
-            change.Property == SettingsScope.SettingsProperty || change.Property == GamepadScope.IsConnectedProperty)
-            UpdateChordPanels();
     }
 
-    private void UpdateChordPanels()
-    {
-        if (LeftChordPanel is null || RightChordPanel is null) return;
-        bool connected = GamepadScope.GetIsConnected(this);
-        bool left = GamepadScope.GetIsLeftTriggerHeld(this);
-        LeftChordPanel.IsVisible = connected && left;
-        RightChordPanel.IsVisible = connected && !left && GamepadScope.GetIsRightTriggerHeld(this);
-        var active = LeftChordPanel.IsVisible ? LeftChordPanel : RightChordPanel;
-        if (!active.IsVisible || active.Child is not Grid grid) return;
+    internal bool IsRadialMenuOpen => RadialMenu.IsVisible;
 
-        foreach (Button action in grid.Children.OfType<Button>())
+    internal RadialMenu ActionWheel => RadialMenu;
+
+    internal void OpenRadialMenu(bool forTurn)
+    {
+        if (DataContext is not BattleScreenViewModel viewModel ||
+            !ReferenceEquals(viewModel.Game.TopScreen, viewModel) ||
+            viewModel.TransitionState is not null ||
+            viewModel.SideSwitchState is not null ||
+            viewModel.IsBattleOver)
         {
-            var content = (StackPanel)action.Content!;
-            var hint = (GamepadHint)content.Children[0];
-            var button = GamepadLayout.Map(hint.Button, SettingsScope.GetSettings(this).NintendoGamepadLayout);
-            Grid.SetRow(action, button switch { GamepadButton.Y => 0, GamepadButton.A => 2, _ => 1 });
-            Grid.SetColumn(action, button switch { GamepadButton.X => 0, GamepadButton.B => 2, _ => 1 });
+            return;
         }
+
+        if (forTurn)
+        {
+            RadialMenu.Open(
+            [
+                new(IconMoniker.Wait, TextKey.For("Wait").Translation, viewModel.WaitCommand),
+                new(IconMoniker.Skip, TextKey.For("Skip").Translation, viewModel.SkipCommand),
+                new(IconMoniker.Retreat, TextKey.For("Retreat").Translation, viewModel.RetreatCommand),
+                new(IconMoniker.Defend, TextKey.For("Defend").Translation, viewModel.DefendCommand)
+            ]);
+            return;
+        }
+
+        RadialMenu.Open(
+        [
+            new(IconMoniker.FastForward, TextKey.For("Instant resolve").Translation, viewModel.AutoResolveCommand),
+            new(IconMoniker.Quest, TextKey.For("Battle log").Translation, viewModel.OpenLogCommand),
+            new(IconMoniker.Exchange, TextKey.For("Switch sides").Translation, viewModel.SwitchSidesCommand),
+            new(IconMoniker.Computer, TextKey.For("Auto-play").Translation, viewModel.ToggleAutoBattleCommand)
+        ]);
     }
 
     private void OnKeyDownTunnel(object? sender, KeyEventArgs e)
@@ -117,6 +128,21 @@ internal sealed partial class BattleScreenView : UserControl
             return;
         }
 
+        if (RadialMenu.IsVisible)
+        {
+            if (e.Key == Key.Escape)
+            {
+                RadialMenu.IsVisible = false;
+                e.Handled = true;
+            }
+            else if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Enter)
+            {
+                e.Handled = true;
+            }
+
+            return;
+        }
+
         if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right)
         {
             viewModel.MoveGamepadTarget(e.Key);
@@ -127,30 +153,6 @@ internal sealed partial class BattleScreenView : UserControl
         if (e.Key == Key.Enter)
         {
             viewModel.InvokeGamepadTargetAsync().FileAndForget();
-            e.Handled = true;
-            return;
-        }
-
-        ICommand? command = e.Key switch
-        {
-            GamepadVirtualKeys.LeftTriggerX => viewModel.ToggleAutoBattleCommand,
-            GamepadVirtualKeys.LeftTriggerY => viewModel.AutoResolveCommand,
-            GamepadVirtualKeys.LeftTriggerB => viewModel.OpenLogCommand,
-            GamepadVirtualKeys.LeftTriggerA => viewModel.SwitchSidesCommand,
-            GamepadVirtualKeys.RightTriggerX => viewModel.DefendCommand,
-            GamepadVirtualKeys.RightTriggerY => viewModel.WaitCommand,
-            GamepadVirtualKeys.RightTriggerB => viewModel.SkipCommand,
-            GamepadVirtualKeys.RightTriggerA => viewModel.RetreatCommand,
-            _ => null
-        };
-
-        if (command is not null)
-        {
-            if (command.CanExecute(null))
-            {
-                command.Execute(null);
-            }
-
             e.Handled = true;
         }
     }
