@@ -445,23 +445,14 @@ internal sealed partial class StackTabView : UserControl
 
         Visual? current = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
 
-        if (current is Button currentButton && targets.Contains(currentButton))
-        {
-            if (FindItemTargetInDirection(currentButton, targets, direction) is { } next)
-            {
-                next.Focus(NavigationMethod.Directional);
-            }
+        Button? next = current is null ? null : FindItemTargetInDirection(current, targets, direction);
 
-            return;
+        if (next is null && (current is not Button currentButton || !targets.Contains(currentButton)))
+        {
+            next = targets[0];
         }
 
-        if (current is not null && FindItemTargetInDirection(current, targets, direction) is { } toward)
-        {
-            toward.Focus(NavigationMethod.Directional);
-            return;
-        }
-
-        targets[0].Focus(NavigationMethod.Directional);
+        next?.Focus(NavigationMethod.Directional);
     }
 
     private Button? FindItemTargetInDirection(Visual origin, IReadOnlyList<Button> targets, Key direction)

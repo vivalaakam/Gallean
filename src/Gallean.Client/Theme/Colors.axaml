@@ -1558,29 +1558,6 @@
   <SolidColorBrush x:Key="WorldStackBarTextOutlineBrush" Color="{x:Static local:Theme+World+StackBar.TextOutlineColor}" />
   <SolidColorBrush x:Key="WorldStackBarMovesBrush" Color="{x:Static local:Theme+World+StackBar.MovesColor}" />
   <SolidColorBrush x:Key="WorldStackBarNoMovesBrush" Color="{x:Static local:Theme+World+StackBar.NoMovesColor}" />
-  <SolidColorBrush x:Key="MedallionGoldBrush" Color="{x:Static local:Theme+Medallion.GoldColor}" />
-  <SolidColorBrush x:Key="MedallionGoldLightBrush" Color="{x:Static local:Theme+Medallion.GoldLightColor}" />
-  <SolidColorBrush x:Key="MedallionGoldDarkBrush" Color="{x:Static local:Theme+Medallion.GoldDarkColor}" />
-  <SolidColorBrush x:Key="MedallionStoneBrush" Color="{x:Static local:Theme+Medallion.StoneColor}" />
-  <SolidColorBrush x:Key="MedallionChannelBrush" Color="{x:Static local:Theme+Medallion.ChannelColor}" />
-  <SolidColorBrush x:Key="MedallionShineBrush" Color="{x:Static local:Theme+Medallion.ShineColor}" />
-  <SolidColorBrush x:Key="MedallionSlotBrush" Color="{x:Static local:Theme+Medallion.SlotColor}" />
-  <SolidColorBrush x:Key="MedallionBorderBackdropBrush" Color="{x:Static local:Theme+Medallion.BorderBackdropColor}" />
-  <SolidColorBrush x:Key="MedallionInsetBrush" Color="{x:Static local:Theme+Medallion.InsetColor}" />
-  <SolidColorBrush x:Key="MedallionHaloBrush" Color="{x:Static local:Theme+Medallion.HaloColor}" />
-  <SolidColorBrush x:Key="MedallionFaceBrush" Color="{x:Static local:Theme+Medallion.FaceColor}" />
-  <SolidColorBrush x:Key="MedallionFaceEdgeBrush" Color="{x:Static local:Theme+Medallion.FaceEdgeColor}" />
-  <SolidColorBrush x:Key="MedallionFaceGlowBrush" Color="{x:Static local:Theme+Medallion.FaceGlowColor}" />
-  <SolidColorBrush x:Key="MedallionFaceHoverEdgeBrush" Color="{x:Static local:Theme+Medallion.FaceHoverEdgeColor}" />
-  <SolidColorBrush x:Key="MedallionFaceHoverGlowBrush" Color="{x:Static local:Theme+Medallion.FaceHoverGlowColor}" />
-  <SolidColorBrush x:Key="MedallionFaceLitBrush" Color="{x:Static local:Theme+Medallion.FaceLitColor}" />
-  <SolidColorBrush x:Key="MedallionFaceLitEdgeBrush" Color="{x:Static local:Theme+Medallion.FaceLitEdgeColor}" />
-  <SolidColorBrush x:Key="MedallionFaceLitGlowBrush" Color="{x:Static local:Theme+Medallion.FaceLitGlowColor}" />
-  <SolidColorBrush x:Key="MedallionFaceLitHoverBrush" Color="{x:Static local:Theme+Medallion.FaceLitHoverColor}" />
-  <SolidColorBrush x:Key="MedallionFaceLitHoverEdgeBrush" Color="{x:Static local:Theme+Medallion.FaceLitHoverEdgeColor}" />
-  <SolidColorBrush x:Key="MedallionFaceLitHoverGlowBrush" Color="{x:Static local:Theme+Medallion.FaceLitHoverGlowColor}" />
-  <SolidColorBrush x:Key="MedallionFaceOverlayBrush" Color="{x:Static local:Theme+Medallion.FaceOverlayColor}" />
-  <SolidColorBrush x:Key="MedallionInkBrush" Color="{x:Static local:Theme+Medallion.InkColor}" />
   <SolidColorBrush x:Key="IronSocketIconBrush" Color="{x:Static local:Theme+IronSocket.IconColor}" />
   <SolidColorBrush x:Key="IronSocketIconOutlineBrush" Color="{x:Static local:Theme+IronSocket.IconOutlineColor}" />
   <SolidColorBrush x:Key="IronSocketNeutralBackgroundBrush" Color="{x:Static local:Theme+IronSocket.NeutralBackgroundColor}" />

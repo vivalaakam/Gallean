@@ -42,8 +42,6 @@ internal sealed class GamepadPointerController : IDisposable
 
     internal static bool IsDispatching => dispatchingDepth > 0;
 
-    internal Point? VirtualPosition => cursorPosition;
-
     internal Vector CursorDelta(Vector direction, TimeSpan delta)
     {
         double scale = window.ClientSize.Height > 0 ? Math.Clamp(window.ClientSize.Height / ReferenceHeight, 0.75, 2.0) : 1.0;
