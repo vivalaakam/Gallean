@@ -2525,6 +2525,12 @@ public sealed class GamepadControllerTests
         await TapAsync(reader, Snapshot(dpadRight: true));
         Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(artifact2), "Right did not move between artifact slots.");
 
+        PlateChrome availableSlot = artifact1.GetVisualDescendants().OfType<PlateChrome>().Single();
+        PlateChrome focusedSlot = artifact2.GetVisualDescendants().OfType<PlateChrome>().Single();
+        Assert.That(availableSlot.StrokeThickness, Is.EqualTo(1.5));
+        Assert.That(availableSlot.GlowHalo, Is.Null);
+        Assert.That(focusedSlot.GlowHalo, Is.Not.Null);
+
         FindSlotButton(GridPosition.FrontCenter).Focus();
         await SkipFramesAsync(2);
         await TapAsync(reader, Snapshot(a: true));

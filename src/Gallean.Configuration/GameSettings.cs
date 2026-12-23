@@ -23,7 +23,8 @@ public sealed record GameSettings(
     bool MapGrid = false,
     bool ConfirmEndTurn = true,
     bool NintendoGamepadLayout = false,
-    int CursorSpeedPercent = 100)
+    int CursorSpeedPercent = 100,
+    bool CycleAllStacks = false)
 {
     public int CursorSpeedPercent { get; } = Math.Clamp(CursorSpeedPercent, 50, 200);
 
@@ -91,7 +92,8 @@ public sealed record GameSettings(
         bool mapGrid,
         bool confirmEndTurn = true,
         bool nintendoGamepadLayout = false,
-        int cursorSpeedPercent = 100)
+        int cursorSpeedPercent = 100,
+        bool cycleAllStacks = false)
     {
         return new GameSettings(
             CurrentFormatVersion,
@@ -113,6 +115,7 @@ public sealed record GameSettings(
             mapGrid,
             confirmEndTurn,
             nintendoGamepadLayout,
-            cursorSpeedPercent);
+            cursorSpeedPercent,
+            cycleAllStacks);
     }
 }

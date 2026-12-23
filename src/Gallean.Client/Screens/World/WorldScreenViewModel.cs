@@ -712,7 +712,7 @@ internal sealed partial class WorldScreenViewModel :
     [RelayCommand(CanExecute = nameof(CanSelectPreviousStack))]
     private void SelectPreviousStack()
     {
-        WorldStackItemViewModel? previous = FindNextAvailableStackItem([.. StackItems.Reverse()], cursor.StackId);
+        WorldStackItemViewModel? previous = FindNextAvailableStackItem([.. StackItems.Reverse()], cursor.StackId, Game.Settings.CycleAllStacks);
 
         if (previous is not null)
         {
@@ -727,13 +727,13 @@ internal sealed partial class WorldScreenViewModel :
             return false;
         }
 
-        return FindNextAvailableStackItem([.. StackItems.Reverse()], cursor.StackId) is not null;
+        return FindNextAvailableStackItem([.. StackItems.Reverse()], cursor.StackId, Game.Settings.CycleAllStacks) is not null;
     }
 
     [RelayCommand(CanExecute = nameof(CanSelectNextStack))]
     private void SelectNextStack()
     {
-        WorldStackItemViewModel? next = FindNextAvailableStackItem(StackItems, cursor.StackId);
+        WorldStackItemViewModel? next = FindNextAvailableStackItem(StackItems, cursor.StackId, Game.Settings.CycleAllStacks);
 
         if (next is not null)
         {
@@ -748,7 +748,7 @@ internal sealed partial class WorldScreenViewModel :
             return false;
         }
 
-        return FindNextAvailableStackItem(StackItems, cursor.StackId) is not null;
+        return FindNextAvailableStackItem(StackItems, cursor.StackId, Game.Settings.CycleAllStacks) is not null;
     }
 
     private static int FindStackItemIndex(IReadOnlyList<WorldStackItemViewModel> items, WorldStackId? stackId)
@@ -849,7 +849,7 @@ internal sealed partial class WorldScreenViewModel :
         return stack is not null && stack.MovementPoints > 0 && cursor.Path is not null;
     }
 
-    private static WorldStackItemViewModel? FindNextAvailableStackItem(IReadOnlyList<WorldStackItemViewModel> items, WorldStackId? stackId)
+    private static WorldStackItemViewModel? FindNextAvailableStackItem(IReadOnlyList<WorldStackItemViewModel> items, WorldStackId? stackId, bool includeUnavailable = false)
     {
         int index = FindStackItemIndex(items, stackId);
 
@@ -857,7 +857,7 @@ internal sealed partial class WorldScreenViewModel :
         {
             WorldStackItemViewModel item = items[(index + offset).Mod(items.Count)];
 
-            if (item.StackId != stackId && item is { MovementPoints: > 0, IsFinished: false })
+            if (item.StackId != stackId && (includeUnavailable || item is { MovementPoints: > 0, IsFinished: false }))
             {
                 return item;
             }
@@ -1151,6 +1151,8 @@ internal sealed partial class WorldScreenViewModel :
     {
         if (e.PropertyName is nameof(GameViewModel.Settings))
         {
+            SelectPreviousStackCommand.NotifyCanExecuteChanged();
+            SelectNextStackCommand.NotifyCanExecuteChanged();
             UpdateReachablePositions();
             RefreshRenderRequest();
         }

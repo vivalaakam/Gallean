@@ -354,6 +354,10 @@
                 </StackPanel>
               </StackPanel>
 
+              <CheckBox IsChecked="{Binding CycleAllStacks}">
+                <TextBlock Text="{local:Text 'Cycle through all parties'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
+              </CheckBox>
+
               <CheckBox IsChecked="{Binding ConfirmEndTurn}" ToolTip.Tip="{local:Text 'Ask for confirmation before ending the turn.'}">
                 <TextBlock Text="{local:Text 'Confirm end turn'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
               </CheckBox>

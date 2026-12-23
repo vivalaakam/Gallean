@@ -22,6 +22,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
     private bool allowPathBattles;
     private bool mapGrid;
     private bool confirmEndTurn;
+    private bool cycleAllStacks;
     private bool nintendoGamepadLayout;
 
     public SettingsScreenViewModel(GameViewModel gameViewModel)
@@ -44,6 +45,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         allowPathBattles = gameViewModel.Settings.AllowPathBattles;
         mapGrid = gameViewModel.Settings.MapGrid;
         confirmEndTurn = gameViewModel.Settings.ConfirmEndTurn;
+        cycleAllStacks = gameViewModel.Settings.CycleAllStacks;
         nintendoGamepadLayout = gameViewModel.Settings.NintendoGamepadLayout;
 
         gameViewModel.PropertyChanged += OnGamePropertyChanged;
@@ -255,6 +257,18 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         }
     }
 
+    public bool CycleAllStacks
+    {
+        get => cycleAllStacks;
+        set
+        {
+            if (SetProperty(ref cycleAllStacks, value))
+            {
+                Apply();
+            }
+        }
+    }
+
     public int CursorSpeedPercent
     {
         get => cursorSpeedPercent;
@@ -299,7 +313,7 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
 
     private void Apply()
     {
-        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout, cursorSpeedPercent));
+        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout, cursorSpeedPercent, cycleAllStacks));
     }
 
     private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)

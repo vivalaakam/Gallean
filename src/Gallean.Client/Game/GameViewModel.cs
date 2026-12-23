@@ -127,7 +127,8 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
                     Settings.MapGrid,
                     Settings.ConfirmEndTurn,
                     Settings.NintendoGamepadLayout,
-                    Settings.CursorSpeedPercent));
+                    Settings.CursorSpeedPercent,
+                    Settings.CycleAllStacks));
             }
         }
     }

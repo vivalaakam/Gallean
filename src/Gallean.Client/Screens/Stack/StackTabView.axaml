@@ -34,7 +34,7 @@
   <UserControl.Resources>
     <DataTemplate x:Key="EquipmentSlotTemplate" x:DataType="local:LeaderEquipmentSlotViewModel">
       <StackPanel Classes="equipment-cell">
-        <Button Classes="socket iron equipment-slot" Classes.highlighted="{Binding IsHighlighted}">
+        <Button Classes="socket iron equipment-slot" Classes.equip-target="{Binding IsHighlighted}">
           <Panel>
             <local:SpriteVisual SpriteKey="{Binding SpriteKey}" Stretch="Uniform" IsVisible="{Binding ItemId, Converter={x:Static ObjectConverters.IsNotNull}}" />
             <local:IconVisual Moniker="{Binding Icon}" IsVisible="{Binding ItemId, Converter={x:Static ObjectConverters.IsNull}}" />
@@ -61,6 +61,15 @@
     </Style>
     <Style Selector="Button.equipment-slot /template/ local|PlateChrome#PlateChrome">
       <Setter Property="Shape" Value="Square" />
+    </Style>
+    <Style Selector="Button.equipment-slot.equip-target:not(:focus-visible):not(:pointerover) /template/ local|PlateChrome#PlateChrome">
+      <Setter Property="Stroke" Value="{StaticResource AccentBrush}" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Button.equipment-slot.equip-target:focus-visible /template/ local|PlateChrome#PlateChrome,
+                     Button.equipment-slot.equip-target:pointerover /template/ local|PlateChrome#PlateChrome">
+      <Setter Property="Glow" Value="{StaticResource PlateGlowBrush}" />
+      <Setter Property="GlowHalo" Value="{StaticResource PlateGlowHaloBrush}" />
     </Style>
     <Style Selector="Button.equipment-slot local|SpriteVisual">
       <Setter Property="Margin" Value="-15" />
