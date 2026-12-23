@@ -249,21 +249,85 @@ internal sealed partial class ManagementScreenViewModel : AbstractGameScreenView
     [RelayCommand(CanExecute = nameof(CanSelectPreviousTab))]
     private void SelectPreviousTab()
     {
+        if (Tabs.Count > 1)
+        {
+            // Multi-tab switching — not yet implemented
+            return;
+        }
+
+        NavigateCities(previous: true);
     }
 
     private bool CanSelectPreviousTab()
     {
-        return Tabs.Count > 1;
+        return Tabs.Count > 1 || CanNavigateCities();
     }
 
     [RelayCommand(CanExecute = nameof(CanSelectNextTab))]
     private void SelectNextTab()
     {
+        if (Tabs.Count > 1)
+        {
+            // Multi-tab switching — not yet implemented
+            return;
+        }
+
+        NavigateCities(previous: false);
     }
 
     private bool CanSelectNextTab()
     {
-        return Tabs.Count > 1;
+        return Tabs.Count > 1 || CanNavigateCities();
+    }
+
+    private bool CanNavigateCities()
+    {
+        return (Type == ManagementScreenType.Capital || Type == ManagementScreenType.City)
+            && GetSortedPlayerCities().Count > 1;
+    }
+
+    private void NavigateCities(bool previous)
+    {
+        IReadOnlyList<WorldFortificationId> cities = GetSortedPlayerCities();
+        if (cities.Count == 0 || FortificationId is not { } currentId) return;
+
+        int current = -1;
+        for (int i = 0; i < cities.Count; i++)
+        {
+            if (cities[i] == currentId)
+            {
+                current = i;
+                break;
+            }
+        }
+
+        if (current < 0) current = 0;
+
+        int next = previous
+            ? (current - 1 + cities.Count) % cities.Count
+            : (current + 1) % cities.Count;
+
+        Game.ReplaceScreen(this, ManagementScreenViewModel.CreateForFortification(GameModel, Game, cities[next]));
+    }
+
+    private IReadOnlyList<WorldFortificationId> GetSortedPlayerCities()
+    {
+        List<WorldFortificationId> result = [];
+
+        foreach (WorldFortification fortification in WorldState.Fortifications.Values)
+        {
+            bool isOwned = fortification switch
+            {
+                WorldCapital cap => cap.OwnerId == ViewPlayerId && cap.CapturedById == null,
+                WorldCity city   => city.OwnerId == ViewPlayerId,
+                _                => false
+            };
+
+            if (isOwned) result.Add(fortification.Id);
+        }
+
+        result.Sort();
+        return result;
     }
 
     [RelayCommand]

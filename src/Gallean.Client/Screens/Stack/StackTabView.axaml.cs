@@ -71,20 +71,15 @@ internal sealed partial class StackTabView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-
-        if (topLevel is not null)
-        {
-            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnGamepadKeyDown, RoutingStrategies.Tunnel);
-        }
-
+        GamepadViewRegistry.Register(this);
+        topLevelKeyDownSubscription = this.SubscribeKeyDown(OnGamepadKeyDown);
         ScheduleInitialFocus();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        GamepadViewRegistry.Unregister(this);
         topLevelKeyDownSubscription?.Dispose();
         topLevelKeyDownSubscription = null;
         RadialMenu.IsVisible = false;
@@ -213,22 +208,8 @@ internal sealed partial class StackTabView : UserControl
 
     private void RefocusUnitSlot(UnitGridSlotReference slotReference)
     {
-        if (!this.IsAttachedToVisualTree())
-        {
-            return;
-        }
-
-        foreach (Button button in this.GetVisualDescendants().OfType<Button>())
-        {
-            if (button.DataContext is UnitGridSlotViewModel slot &&
-                slot.Reference == slotReference &&
-                button.IsEffectivelyVisible &&
-                button.IsEffectivelyEnabled)
-            {
-                button.Focus();
-                return;
-            }
-        }
+        if (this.IsAttachedToVisualTree())
+            UnitGridHelper.RefocusSlot(this, slotReference);
     }
 
     private void OnGotFocus(object? sender, FocusChangedEventArgs e)
@@ -281,17 +262,7 @@ internal sealed partial class StackTabView : UserControl
     }
 
     private static UnitGridSlotReference? FindUnitSlotReference(object? source)
-    {
-        for (Visual? current = source as Visual; current is not null; current = current.GetVisualParent())
-        {
-            if (current is Button { DataContext: UnitGridSlotViewModel slot })
-            {
-                return slot.Reference;
-            }
-        }
-
-        return null;
-    }
+        => UnitGridHelper.FindSlotReference(source);
 
     private static WorldItemId? FindInventoryItemId(object? source)
     {

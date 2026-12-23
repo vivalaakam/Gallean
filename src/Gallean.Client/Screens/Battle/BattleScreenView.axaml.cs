@@ -52,15 +52,8 @@ internal sealed partial class BattleScreenView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-
-        if (topLevel is not null)
-        {
-            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
-            topLevelKeyUpSubscription = topLevel.AddDisposableHandler(KeyUpEvent, OnKeyUpTunnel, RoutingStrategies.Tunnel);
-        }
-
+        topLevelKeyDownSubscription = this.SubscribeKeyDown(OnKeyDownTunnel);
+        topLevelKeyUpSubscription = this.SubscribeKeyUp(OnKeyUpTunnel);
         CurrentViewModel?.SetGamepadConnected(GamepadScope.GetIsConnected(this));
     }
 

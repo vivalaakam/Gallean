@@ -9,29 +9,13 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
 
     private GamepadSnapshot? previous;
     private DateTimeOffset nextRepeatAt;
-    private bool heldEnter;
-    private bool heldEscape;
-    private bool heldStart;
-    private bool heldSquare;
-    private bool heldTriangle;
-    private bool heldLeftShoulder;
-    private bool heldRightShoulder;
-    private bool heldSelect;
-    private bool heldLeftTriggerA;
-    private bool heldLeftTriggerB;
-    private bool heldLeftTriggerX;
-    private bool heldLeftTriggerY;
-    private bool heldLeftTriggerLeft;
-    private bool heldLeftTriggerRight;
-    private bool heldRightTriggerA;
-    private bool heldRightTriggerB;
-    private bool heldRightTriggerX;
-    private bool heldRightTriggerY;
+    private readonly HashSet<Key> heldKeys = [];
     private GamepadDirection heldDirection;
 
     public IReadOnlyList<GamepadKeyEvent> ComputeKeyEvents(GamepadSnapshot? snapshot, bool suppressPointerControlledInputs = false,
         bool suppressAllInputs = false)
     {
+        DateTimeOffset now = timeProvider.GetUtcNow();
         List<GamepadKeyEvent>? events = null;
 
         if (snapshot is null)
@@ -39,7 +23,6 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
             ReleaseHeldKeys(ref events);
             previous = null;
             nextRepeatAt = DateTimeOffset.MinValue;
-
             return events ?? (IReadOnlyList<GamepadKeyEvent>)[];
         }
 
@@ -59,66 +42,66 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
 
         if (suppressPointerControlledInputs || faceChordActive)
         {
-            ReleaseButtonIfHeld(ref events, Key.Enter, ref heldEnter);
+            ReleaseButtonIfHeld(ref events, Key.Enter);
         }
         else
         {
-            EmitButtonEvents(ref events, Key.Enter, current.A, was?.A ?? false, ref heldEnter);
+            EmitButtonEvents(ref events, Key.Enter, current.A, was?.A ?? false);
         }
 
         if (faceChordActive)
         {
-            ReleaseButtonIfHeld(ref events, Key.Escape, ref heldEscape);
+            ReleaseButtonIfHeld(ref events, Key.Escape);
         }
         else
         {
-            EmitButtonEvents(ref events, Key.Escape, current.B, was?.B ?? false, ref heldEscape);
+            EmitButtonEvents(ref events, Key.Escape, current.B, was?.B ?? false);
         }
 
-        EmitButtonEvents(ref events, GamepadVirtualKeys.Start, current.Start, was?.Start ?? false, ref heldStart);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.Start, current.Start, was?.Start ?? false);
 
         if (leftTriggerChord)
         {
-            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Square, ref heldSquare);
-            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
+            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Square);
+            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle);
             ReleaseRightTriggerChords(ref events);
 
-            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerA, current.A, was?.A ?? false, ref heldLeftTriggerA);
-            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerB, current.B, was?.B ?? false, ref heldLeftTriggerB);
-            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerX, current.X, was?.X ?? false, ref heldLeftTriggerX);
-            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerY, current.Y, was?.Y ?? false, ref heldLeftTriggerY);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerA, current.A, was?.A ?? false);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerB, current.B, was?.B ?? false);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerX, current.X, was?.X ?? false);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.LeftTriggerY, current.Y, was?.Y ?? false);
         }
         else if (rightTriggerChord)
         {
-            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Square, ref heldSquare);
-            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
+            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Square);
+            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle);
             ReleaseLeftTriggerChords(ref events);
 
-            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerA, current.A, was?.A ?? false, ref heldRightTriggerA);
-            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerB, current.B, was?.B ?? false, ref heldRightTriggerB);
-            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerX, current.X, was?.X ?? false, ref heldRightTriggerX);
-            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerY, current.Y, was?.Y ?? false, ref heldRightTriggerY);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerA, current.A, was?.A ?? false);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerB, current.B, was?.B ?? false);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerX, current.X, was?.X ?? false);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.RightTriggerY, current.Y, was?.Y ?? false);
         }
         else
         {
             ReleaseLeftTriggerChords(ref events);
             ReleaseRightTriggerChords(ref events);
 
-            EmitButtonEvents(ref events, GamepadVirtualKeys.Square, current.X, was?.X ?? false, ref heldSquare);
+            EmitButtonEvents(ref events, GamepadVirtualKeys.Square, current.X, was?.X ?? false);
 
             if (suppressPointerControlledInputs)
             {
-                ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
+                ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle);
             }
             else
             {
-                EmitButtonEvents(ref events, GamepadVirtualKeys.Triangle, current.Y, was?.Y ?? false, ref heldTriangle);
+                EmitButtonEvents(ref events, GamepadVirtualKeys.Triangle, current.Y, was?.Y ?? false);
             }
         }
 
-        EmitButtonEvents(ref events, GamepadVirtualKeys.LeftShoulder, current.LeftShoulder, was?.LeftShoulder ?? false, ref heldLeftShoulder);
-        EmitButtonEvents(ref events, GamepadVirtualKeys.RightShoulder, current.RightShoulder, was?.RightShoulder ?? false, ref heldRightShoulder);
-        EmitButtonEvents(ref events, GamepadVirtualKeys.Select, current.Select, was?.Select ?? false, ref heldSelect);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.LeftShoulder, current.LeftShoulder, was?.LeftShoulder ?? false);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.RightShoulder, current.RightShoulder, was?.RightShoulder ?? false);
+        EmitButtonEvents(ref events, GamepadVirtualKeys.Select, current.Select, was?.Select ?? false);
 
         GamepadDirection currentDirection = current.ResolveDirection();
         GamepadDirection previousDirection = was is null ? GamepadDirection.None : was.Value.ResolveDirection();
@@ -136,19 +119,17 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
                 ref events,
                 GamepadVirtualKeys.LeftTriggerLeft,
                 currentDirection == GamepadDirection.Left,
-                previousDirection == GamepadDirection.Left,
-                ref heldLeftTriggerLeft);
+                previousDirection == GamepadDirection.Left);
             EmitButtonEvents(
                 ref events,
                 GamepadVirtualKeys.LeftTriggerRight,
                 currentDirection == GamepadDirection.Right,
-                previousDirection == GamepadDirection.Right,
-                ref heldLeftTriggerRight);
+                previousDirection == GamepadDirection.Right);
         }
         else
         {
-            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerLeft, ref heldLeftTriggerLeft);
-            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerRight, ref heldLeftTriggerRight);
+            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerLeft);
+            ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerRight);
 
             if (suppressPointerControlledInputs)
             {
@@ -171,13 +152,13 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
                 {
                     AddEvent(ref events, new GamepadKeyEvent(DirectionKey(currentDirection), IsUp: false));
                     heldDirection = currentDirection;
-                    nextRepeatAt = timeProvider.GetUtcNow() + RepeatDelay;
+                    nextRepeatAt = now + RepeatDelay;
                 }
             }
-            else if (heldDirection != GamepadDirection.None && timeProvider.GetUtcNow() >= nextRepeatAt)
+            else if (heldDirection != GamepadDirection.None && now >= nextRepeatAt)
             {
                 AddEvent(ref events, new GamepadKeyEvent(DirectionKey(heldDirection), IsUp: false));
-                nextRepeatAt = timeProvider.GetUtcNow() + RepeatInterval;
+                nextRepeatAt = now + RepeatInterval;
             }
         }
 
@@ -188,34 +169,28 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
 
     private void ReleaseLeftTriggerChords(ref List<GamepadKeyEvent>? events)
     {
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerA, ref heldLeftTriggerA);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerB, ref heldLeftTriggerB);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerX, ref heldLeftTriggerX);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerY, ref heldLeftTriggerY);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerA);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerB);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerX);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerY);
     }
 
     private void ReleaseRightTriggerChords(ref List<GamepadKeyEvent>? events)
     {
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerA, ref heldRightTriggerA);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerB, ref heldRightTriggerB);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerX, ref heldRightTriggerX);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerY, ref heldRightTriggerY);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerA);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerB);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerX);
+        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightTriggerY);
     }
 
     private void ReleaseHeldKeys(ref List<GamepadKeyEvent>? events)
     {
-        ReleaseButtonIfHeld(ref events, Key.Enter, ref heldEnter);
-        ReleaseButtonIfHeld(ref events, Key.Escape, ref heldEscape);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Start, ref heldStart);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Square, ref heldSquare);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Triangle, ref heldTriangle);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftShoulder, ref heldLeftShoulder);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.RightShoulder, ref heldRightShoulder);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.Select, ref heldSelect);
-        ReleaseLeftTriggerChords(ref events);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerLeft, ref heldLeftTriggerLeft);
-        ReleaseButtonIfHeld(ref events, GamepadVirtualKeys.LeftTriggerRight, ref heldLeftTriggerRight);
-        ReleaseRightTriggerChords(ref events);
+        foreach (Key key in heldKeys)
+        {
+            AddEvent(ref events, new GamepadKeyEvent(key, IsUp: true));
+        }
+
+        heldKeys.Clear();
 
         if (heldDirection != GamepadDirection.None)
         {
@@ -224,26 +199,25 @@ internal sealed class GamepadKeyEmulator(TimeProvider timeProvider)
         }
     }
 
-    private static void ReleaseButtonIfHeld(ref List<GamepadKeyEvent>? events, Key key, ref bool isHeld)
+    private void ReleaseButtonIfHeld(ref List<GamepadKeyEvent>? events, Key key)
     {
-        if (isHeld)
+        if (heldKeys.Remove(key))
         {
             AddEvent(ref events, new GamepadKeyEvent(key, IsUp: true));
-            isHeld = false;
         }
     }
 
-    private static void EmitButtonEvents(ref List<GamepadKeyEvent>? events, Key key, bool currentlyPressed, bool wasPressed, ref bool isHeld)
+    private void EmitButtonEvents(ref List<GamepadKeyEvent>? events, Key key, bool currentlyPressed, bool wasPressed)
     {
         if (currentlyPressed && !wasPressed)
         {
             AddEvent(ref events, new GamepadKeyEvent(key, IsUp: false));
-            isHeld = true;
+            heldKeys.Add(key);
         }
-        else if (!currentlyPressed && isHeld)
+        else if (!currentlyPressed && heldKeys.Contains(key))
         {
             AddEvent(ref events, new GamepadKeyEvent(key, IsUp: true));
-            isHeld = false;
+            heldKeys.Remove(key);
         }
     }
 

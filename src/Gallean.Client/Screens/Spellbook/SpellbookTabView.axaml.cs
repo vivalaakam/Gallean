@@ -59,14 +59,8 @@ internal sealed partial class SpellbookTabView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-
-        if (topLevel is not null)
-        {
-            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
-        }
-
+        GamepadViewRegistry.Register(this);
+        topLevelKeyDownSubscription = this.SubscribeKeyDown(OnKeyDownTunnel);
         SyncGamepadConnected();
         ScheduleRefocusSelectedSpell();
     }
@@ -74,7 +68,7 @@ internal sealed partial class SpellbookTabView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-
+        GamepadViewRegistry.Unregister(this);
         topLevelKeyDownSubscription?.Dispose();
         topLevelKeyDownSubscription = null;
         CurrentViewModel?.SetGamepadConnected(false);

@@ -16,6 +16,7 @@ internal sealed partial class WorldScreenView : UserControl
 {
     private const double StackBarWheelStep = 90;
     private const double StackBarOverflow = 480;
+    private const double StackBarEndTurnReserve = 630;
 
     private readonly IGameDefinitionProvider definitions;
     private readonly IGameScenarioProvider scenario;
@@ -322,10 +323,29 @@ internal sealed partial class WorldScreenView : UserControl
         e.Handled = true;
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == GamepadScope.IsGamepadInputProperty)
+        {
+            UpdateStackBarLayout(GamepadScope.GetIsGamepadInput(this));
+        }
+    }
+
+    private void UpdateStackBarLayout(bool isGamepad)
+    {
+        // In gamepad mode the EndTurn panel is hidden, so Column 2's MinWidth reservation
+        // is no longer needed.  Clearing it lets both flanking columns share space equally,
+        // which centres the unit cards on the screen.
+        StackBar.ColumnDefinitions[2].MinWidth = isGamepad ? 0 : StackBarEndTurnReserve;
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
 
+        UpdateStackBarLayout(GamepadScope.GetIsGamepadInput(this));
         SnapshotWorker = new WorldScreenSnapshotWorker(Assets, definitions, scenario, diagnostics);
 
         World.Attach(Camera, SnapshotWorker);

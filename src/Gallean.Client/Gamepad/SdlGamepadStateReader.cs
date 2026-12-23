@@ -38,6 +38,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private readonly Exception? initializationError;
     private readonly ILog? log;
     private readonly string? loadedLibraryName;
+    private readonly TimeProvider timeProvider;
 
     private nint libraryHandle;
     private bool subSystemInitialized;
@@ -74,9 +75,10 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
     private delegate* unmanaged[Cdecl]<nint, nint> gameControllerMapping;
     private delegate* unmanaged[Cdecl]<nint, void> sdlFree;
 
-    internal SdlGamepadStateReader(ILog? log = null)
+    internal SdlGamepadStateReader(ILog? log = null, TimeProvider? timeProvider = null)
     {
         this.log = log;
+        this.timeProvider = timeProvider ?? TimeProvider.System;
 
         try
         {
@@ -284,7 +286,7 @@ internal sealed unsafe class SdlGamepadStateReader : IGamepadStateReader, IDispo
             return false;
         }
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = timeProvider.GetUtcNow();
 
         if (triedLinuxClassicFallback)
         {

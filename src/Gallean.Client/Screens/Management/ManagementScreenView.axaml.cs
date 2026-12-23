@@ -17,14 +17,7 @@ internal sealed partial class ManagementScreenView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-
-        if (topLevel is not null)
-        {
-            topLevelKeyDownSubscription = topLevel.AddDisposableHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
-        }
-
+        topLevelKeyDownSubscription = this.SubscribeKeyDown(OnKeyDownTunnel);
         UpdateGamepadState();
     }
 

@@ -21,18 +21,10 @@ internal sealed class GamepadController : IDisposable
 
     private bool disposed;
     private bool loggedInactiveGate;
-    private bool wasConnected;
-    private bool wasAPressed;
-    private bool wasBPressed;
-    private bool wasYPressed;
-    private bool wasSquarePressed;
-    private bool wasCursorStickActive;
-    private bool wasPanActive;
+    private GamepadSnapshot? previousSnapshot;
     private Visual? lastFallbackRoot;
     private WorldScreenView? lastActiveWorld;
     private RadialMenu? lastActionWheel;
-    private bool wasLeftTriggerHeld;
-    private bool wasRightTriggerHeld;
 
     public GamepadController(TopLevel window, IGamepadStateReader reader, ILog? log = null, TimeProvider? timeProvider = null)
     {
@@ -117,6 +109,16 @@ internal sealed class GamepadController : IDisposable
             TimeSpan delta = frameClock.Tick();
             ulong timestamp = (ulong)Math.Max(0.0, frameClock.Now.TotalMilliseconds);
 
+            bool wasConnected = previousSnapshot is not null;
+            bool wasAPressed = previousSnapshot?.A ?? false;
+            bool wasBPressed = previousSnapshot?.B ?? false;
+            bool wasYPressed = previousSnapshot?.Y ?? false;
+            bool wasSquarePressed = previousSnapshot?.X ?? false;
+            bool wasCursorStickActive = previousSnapshot?.IsCursorStickActive() ?? false;
+            bool wasPanActive = previousSnapshot?.IsPanActive() ?? false;
+            bool wasLeftTriggerHeld = previousSnapshot?.LeftTrigger ?? false;
+            bool wasRightTriggerHeld = previousSnapshot?.RightTrigger ?? false;
+
             GamepadSnapshot? snapshot = IsWindowActive() ? reader.ReadSnapshot() : null;
 
             if (snapshot is { } rawSnapshot && SettingsScope.GetSettings(window).NintendoGamepadLayout)
@@ -166,7 +168,7 @@ internal sealed class GamepadController : IDisposable
             bool openMapMenu = leftTriggerHeld && !wasLeftTriggerHeld;
             bool openHeroMenu = rightTriggerHeld && !wasRightTriggerHeld;
             bool squarePressed = snapshot?.X ?? false;
-            bool cursorStickActive = (snapshot?.ResolveCursorVector() ?? default) != default;
+            bool cursorStickActive = snapshot?.IsCursorStickActive() ?? false;
             Vector panVector = snapshot?.ResolvePanVector() ?? default;
             bool panActive = panVector != default;
             bool openQuickcast = squarePressed && !wasSquarePressed && !leftTriggerHeld && !rightTriggerHeld &&
@@ -179,7 +181,7 @@ internal sealed class GamepadController : IDisposable
             {
                 GamepadScope.SetIsGamepadInput(window, false);
             }
-            else if (events.Any(evt => !evt.IsUp) || openMapMenu || openHeroMenu ||
+            else if (HasAnyKeyDown(events) || openMapMenu || openHeroMenu ||
                      (input.A && !wasAPressed) || (input.B && !wasBPressed) ||
                      (squarePressed && !wasSquarePressed) || (input.Y && !wasYPressed) ||
                      (cursorStickActive && !wasCursorStickActive) || (panActive && !wasPanActive))
@@ -277,15 +279,7 @@ internal sealed class GamepadController : IDisposable
                 }
             }
 
-            wasLeftTriggerHeld = leftTriggerHeld;
-            wasRightTriggerHeld = rightTriggerHeld;
-            wasConnected = isConnected;
-            wasAPressed = snapshot?.A ?? false;
-            wasBPressed = snapshot?.B ?? false;
-            wasYPressed = snapshot?.Y ?? false;
-            wasSquarePressed = squarePressed;
-            wasCursorStickActive = cursorStickActive;
-            wasPanActive = panActive;
+            previousSnapshot = snapshot;
 
             foreach (GamepadKeyEvent evt in events)
             {
@@ -320,24 +314,22 @@ internal sealed class GamepadController : IDisposable
 
     private CityTabView? GetActiveCityView()
     {
-        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: CityTabViewModel } } gameView)
+        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: CityTabViewModel } })
         {
             return null;
         }
 
-        return gameView.GetTopScreenRoot()?.GetVisualDescendants()
-            .OfType<CityTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
+        return GamepadViewRegistry.GetActiveCityView();
     }
 
     private StackTabView? GetActiveStackView()
     {
-        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: StackTabViewModel } } gameView)
+        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: StackTabViewModel } })
         {
             return null;
         }
 
-        return gameView.GetTopScreenRoot()?.GetVisualDescendants()
-            .OfType<StackTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
+        return GamepadViewRegistry.GetActiveStackView();
     }
 
     private BattleScreenView? GetActiveBattleView()
@@ -352,13 +344,21 @@ internal sealed class GamepadController : IDisposable
 
     private SpellbookTabView? GetActiveSpellbookView()
     {
-        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel { IsInForeground: true } } } gameView)
+        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel { IsInForeground: true } } })
         {
             return null;
         }
 
-        return gameView.GetTopScreenRoot()?.GetVisualDescendants()
-            .OfType<SpellbookTabView>().FirstOrDefault(view => view.IsEffectivelyVisible);
+        return GamepadViewRegistry.GetActiveSpellbookView();
+    }
+
+    private static bool HasAnyKeyDown(IReadOnlyList<GamepadKeyEvent> events)
+    {
+        for (int i = 0; i < events.Count; i++)
+        {
+            if (!events[i].IsUp) return true;
+        }
+        return false;
     }
 
     private void DismissActionWheel()
