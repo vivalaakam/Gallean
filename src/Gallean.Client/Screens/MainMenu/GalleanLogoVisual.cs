@@ -29,13 +29,19 @@ internal sealed class GalleanLogoVisual : AbstractAnimatedVisual
     private static readonly TimeSpan ShinePeriod = TimeSpan.FromSeconds(11.0);
     private static readonly TimeSpan ShineDuration = TimeSpan.FromSeconds(3.5);
 
+    protected override TimeSpan RenderInterval => TimeSpan.FromSeconds(1.0 / AnimationRate.Sprites.FramesPerSecond);
+
     private readonly AnimationClock clock = new();
     private TimeSpan time;
 
     protected override void OnFrame(TimeSpan frameTime)
     {
         time += clock.Tick();
-        InvalidateVisual();
+
+        if (IsEffectivelyVisible)
+        {
+            InvalidateVisual();
+        }
     }
 
     protected override Size MeasureOverride(Size availableSize)
