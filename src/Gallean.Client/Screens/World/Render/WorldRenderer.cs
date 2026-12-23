@@ -44,6 +44,12 @@ internal sealed partial class WorldRenderer
         {
             RenderBattleTransition(canvas, content, state, transition, assets, loopTime, animationTime, terrainExpansionTime, renderResolution, hitboxOverlay);
         }
+        else if (renderResolution < 1)
+        {
+            using ScaledSurface surface = ScaledSurface.Create(canvas, renderResolution, SKMatrix.Identity);
+            RenderScene(surface.Canvas, content, state, assets, loopTime, animationTime, terrainExpansionTime, hitboxOverlay);
+            surface.DrawTo(canvas);
+        }
         else
         {
             RenderScene(canvas, content, state, assets, loopTime, animationTime, terrainExpansionTime, hitboxOverlay);
