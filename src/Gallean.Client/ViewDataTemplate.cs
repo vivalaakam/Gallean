@@ -71,7 +71,6 @@ internal sealed class ViewDataTemplate : IDataTemplate
             ThiefActionScreenViewModel => new ThiefActionScreenView(),
             ThiefStealScreenViewModel => new ThiefStealScreenView(),
             TrainerTabViewModel => new TrainerTabView(),
-            TurnIncomeScreenViewModel => new TurnIncomeScreenView(),
             UnitDetailsViewModel => new UnitDetailsView(),
             UnitPurchaseViewModel => new UnitPurchaseView(),
             UpdatePromptViewModel => new UpdatePromptView(),

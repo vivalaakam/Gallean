@@ -21,7 +21,6 @@ internal sealed partial class StackTabView : UserControl
     public StackTabView()
     {
         InitializeComponent();
-        PurchaseWheel = new PurchaseWheel(RadialMenu);
 
         DragDropBehavior.Attach(this);
         AddHandler(GotFocusEvent, OnGotFocus, RoutingStrategies.Bubble, true);
@@ -34,8 +33,6 @@ internal sealed partial class StackTabView : UserControl
 
     private StackTabViewModel? CurrentViewModel => DataContext as StackTabViewModel;
     private StackTabViewModel ViewModel => (StackTabViewModel)DataContext!;
-
-    private PurchaseWheel PurchaseWheel { get; }
 
     internal RadialMenu ActionWheel => RadialMenu;
 
@@ -56,17 +53,13 @@ internal sealed partial class StackTabView : UserControl
         if (subscribedViewModel is not null)
         {
             subscribedViewModel.FocusSlotRequested -= OnFocusSlotRequested;
-            subscribedViewModel.LeaderHireRequested -= OnLeaderHireRequested;
             subscribedViewModel = null;
         }
-
-        PurchaseWheel.Release();
 
         if (CurrentViewModel is { } viewModel)
         {
             subscribedViewModel = viewModel;
             viewModel.FocusSlotRequested += OnFocusSlotRequested;
-            viewModel.LeaderHireRequested += OnLeaderHireRequested;
 
             if (this.IsAttachedToVisualTree())
             {
@@ -90,7 +83,6 @@ internal sealed partial class StackTabView : UserControl
         topLevelKeyDownSubscription?.Dispose();
         topLevelKeyDownSubscription = null;
         RadialMenu.IsVisible = false;
-        PurchaseWheel.Release();
         focusedUnitSlot = null;
         hoveredUnitSlot = null;
         focusedItemId = null;
@@ -283,11 +275,6 @@ internal sealed partial class StackTabView : UserControl
         }
 
         return null;
-    }
-
-    private void OnLeaderHireRequested(LeaderPurchaseViewModel purchase)
-    {
-        PurchaseWheel.Show(purchase, purchase.Options);
     }
 
     private void OnTargetingPointerPressed(object? sender, PointerPressedEventArgs e)

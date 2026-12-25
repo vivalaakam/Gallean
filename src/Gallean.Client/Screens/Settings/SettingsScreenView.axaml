@@ -362,10 +362,6 @@
                 <TextBlock Text="{local:Text 'Confirm end turn'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
               </CheckBox>
 
-              <CheckBox IsChecked="{Binding ShowTurnIncome}" ToolTip.Tip="{local:Text 'At the start of your turn, show the resources you received.'}">
-                <TextBlock Text="{local:Text 'Show turn income'}" Classes="body" Foreground="{StaticResource PrimaryTextBrush}" />
-              </CheckBox>
-
               <TextBlock Classes="body" Text="{local:Text 'Gamepad cursor speed'}" />
               <Grid ColumnDefinitions="*,Auto">
                 <Slider Minimum="50" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="True" Value="{Binding CursorSpeedPercent}" />

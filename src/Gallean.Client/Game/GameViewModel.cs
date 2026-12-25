@@ -130,8 +130,7 @@ internal sealed partial class GameViewModel : ObservableObject, IDisposable
                     Settings.ConfirmEndTurn,
                     Settings.NintendoGamepadLayout,
                     Settings.CursorSpeedPercent,
-                    Settings.CycleAllStacks,
-                    Settings.ShowTurnIncome));
+                    Settings.CycleAllStacks));
             }
         }
     }

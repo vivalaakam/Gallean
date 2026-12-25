@@ -9,7 +9,6 @@ internal sealed partial class WorldScreenViewModel
     {
         private readonly HashSet<LootScreenViewModel> lootPrompts = [];
         private readonly HashSet<ScenarioEventPopupViewModel> dialogPrompts = [];
-        private readonly HashSet<TurnIncomeScreenViewModel> incomePrompts = [];
 
         public WorldAnimationState? ActiveAnimation { get; private set; }
         public AbstractScreenViewModel? ActiveScreen { get; private set; }
@@ -84,14 +83,6 @@ internal sealed partial class WorldScreenViewModel
             }
         }
 
-        public void PromptOpenIncome()
-        {
-            if (ActiveScreen is TurnIncomeScreenViewModel income && income.IsOpen)
-            {
-                PromptIncome(income);
-            }
-        }
-
         Empty IWorldEventActionVisitor<Empty>.Visit(WorldEventAction.Screen action)
         {
             AbstractScreenViewModel screen = CreateScreen(action);
@@ -106,10 +97,6 @@ internal sealed partial class WorldScreenViewModel
             else if (screen is ScenarioEventPopupViewModel dialog)
             {
                 PromptDialog(dialog);
-            }
-            else if (screen is TurnIncomeScreenViewModel income)
-            {
-                PromptIncome(income);
             }
             else if (screen is LeaderUpgradeViewModel upgrade && parent.GameModel.IsExternal(parent.Snapshot.ViewPlayerId))
             {
@@ -135,36 +122,6 @@ internal sealed partial class WorldScreenViewModel
             }
 
             PromptLootAsync(loot).FileAndForget();
-        }
-
-        private void PromptIncome(TurnIncomeScreenViewModel income)
-        {
-            if (!parent.GameModel.IsExternal(parent.Snapshot.ViewPlayerId) || !incomePrompts.Add(income))
-            {
-                return;
-            }
-
-            PromptIncomeAsync(income).FileAndForget();
-        }
-
-        private async Task PromptIncomeAsync(TurnIncomeScreenViewModel income)
-        {
-            WorldPlayerId playerId = parent.Snapshot.ViewPlayerId;
-
-            try
-            {
-                if (await parent.GameModel.ConfirmExternalIncomeAsync(playerId, income.FormatAgentIncome()) &&
-                    income.IsOpen)
-                {
-                    income.Close();
-                }
-            }
-            catch (ExternalPlayerException ex)
-            {
-                parent.GameModel.ReleaseExternal(playerId);
-                parent.GameModel.Log.Error("External AI failed to confirm the turn income.", ex);
-                parent.Game.ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
-            }
         }
 
         private void PromptDialog(ScenarioEventPopupViewModel dialog)
@@ -283,7 +240,6 @@ internal sealed partial class WorldScreenViewModel
                 WorldEventAction.ItemsReceive items => LootScreenViewModel.CreateForItems(parent.GameModel, parent.Game, items.Items),
                 WorldEventAction.SpellsReceive spells => LootScreenViewModel.CreateForSpells(parent.GameModel, parent.Game, spells.Spells),
                 WorldEventAction.ResourcesCapture capture => LootScreenViewModel.CreateForCapturedResources(parent.GameModel, parent.Game, capture.Resources),
-                WorldEventAction.TurnIncome income => new TurnIncomeScreenViewModel(parent.GameModel, parent.Game, income.TurnNumber, income.Resources),
                 WorldEventAction.LeaderUpgrade upgrade => new LeaderUpgradeViewModel(parent.GameModel, parent.Game, upgrade.StackId),
                 WorldEventAction.DiplomacyProposal diplomacy => new DiplomacyProposalViewModel(parent.GameModel, parent.Game, diplomacy.Proposal),
                 WorldEventAction.ThiefAction thief => new ThiefActionScreenViewModel(parent.GameModel, parent.Game, thief.StackId, thief.TargetPosition),

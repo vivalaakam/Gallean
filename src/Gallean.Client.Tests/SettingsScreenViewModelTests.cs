@@ -398,24 +398,4 @@ public sealed class SettingsScreenViewModelTests
             await new GameSettingsStore(sb.GetPath("config")).TryLoadAsync(),
             Is.EqualTo(GameSettings.Create(70, 70, false, 100, 5, 10, BattleSpeed.Normal, UiSize.Normal, true, MovementSpeed.Normal, null, null, BattlePosition.Left, true, true, false, confirmEndTurn: true, nintendoGamepadLayout: true)));
     }
-
-    [Test]
-    public async Task ChangeShowTurnIncomeTest()
-    {
-        using Sandbox sb = Sandbox.Create();
-
-        using GameViewModel gameViewModel = await CreateGameAsync(new TestAudioPlayer(), sb);
-
-        gameViewModel.OpenSettingsCommand.Execute(null);
-
-        SettingsScreenViewModel screen = Assert.IsOfType<SettingsScreenViewModel>(gameViewModel.TopScreen);
-        Assert.That(screen.ShowTurnIncome, Is.True);
-
-        screen.ShowTurnIncome = false;
-
-        Assert.That(gameViewModel.Settings, Is.EqualTo(GameSettings.Create(70, 70, false, 100, 5, 10, BattleSpeed.Normal, UiSize.Normal, true, MovementSpeed.Normal, null, null, BattlePosition.Left, true, true, false, showTurnIncome: false)));
-        Assert.That(
-            await new GameSettingsStore(sb.GetPath("config")).TryLoadAsync(),
-            Is.EqualTo(GameSettings.Create(70, 70, false, 100, 5, 10, BattleSpeed.Normal, UiSize.Normal, true, MovementSpeed.Normal, null, null, BattlePosition.Left, true, true, false, showTurnIncome: false)));
-    }
 }

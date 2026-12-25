@@ -6,7 +6,6 @@ using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Gallean.Common;
-using Gallean.Configuration;
 using Gallean.Engine;
 using static Gallean.Client.WorldEventQueue;
 
@@ -198,7 +197,6 @@ internal sealed partial class WorldScreenViewModel :
         ProcessEventQueue();
         eventActionPlayer.PromptOpenLoot();
         eventActionPlayer.PromptOpenDialog();
-        eventActionPlayer.PromptOpenIncome();
 
         if (eventQueue.IsIdle)
         {
@@ -1010,8 +1008,7 @@ internal sealed partial class WorldScreenViewModel :
 
     private bool CanOpenStack()
     {
-        // World animations wait until the management screen closes, including the animation for a newly hired party.
-        if (IsWorldInteractionBlocked || (Game.TopScreen is not ManagementScreenViewModel && !eventQueue.IsIdle))
+        if (IsBusy)
         {
             return false;
         }

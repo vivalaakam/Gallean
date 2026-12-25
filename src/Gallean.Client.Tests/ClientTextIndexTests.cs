@@ -12,8 +12,6 @@ public sealed class ClientTextIndexTests
 
         Assert.That(settings, Is.EquivalentTo([
             "Allow battles on the path",
-            "At the start of your turn, show the resources you received.",
-            "Show turn income",
             "Ask for confirmation before ending the turn.",
             "Ctrl",
             "Hold",

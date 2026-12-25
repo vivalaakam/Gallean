@@ -405,9 +405,6 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
                 ScenarioEventPopupViewModel popup => CreateDecision(popup, snapshot,
                     popup.GameModel.PrepareExternalDialog(snapshot, popup.FormatAgentDialog()),
                     popup.ExecuteExternalCommandAsync),
-                TurnIncomeScreenViewModel income => CreateDecision(income, snapshot,
-                    income.GameModel.PrepareExternalIncome(snapshot, income.FormatAgentIncome()),
-                    income.ExecuteExternalCommandAsync),
                 BattleScreenViewModel battle when battle.CanConfirmBattleResult() => CreateDecision(battle, snapshot,
                     battle.GameModel.PrepareExternalBattleResult(snapshot), _ =>
                     {
@@ -512,9 +509,6 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
                 break;
             case ScenarioEventPopupViewModel popup:
                 screen = ResolvePlayableDialog(popup);
-                break;
-            case TurnIncomeScreenViewModel income:
-                screen = ResolvePlayableIncome(income);
                 break;
             case BattleScreenViewModel battle when battle.CanTakeTurn() || battle.CanConfirmBattleResult():
                 screen = battle;
@@ -636,23 +630,6 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         }
 
         return popup;
-    }
-
-    private TurnIncomeScreenViewModel? ResolvePlayableIncome(TurnIncomeScreenViewModel income)
-    {
-        if (GetWorldRoot(income.GameModel) is null)
-        {
-            return null;
-        }
-
-        GameSnapshot snapshot = income.GameModel.Snapshot;
-
-        if (snapshot.BattleState is not null)
-        {
-            return null;
-        }
-
-        return income;
     }
 
     private void CloseManagementScreens()

@@ -24,7 +24,6 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
     private bool confirmEndTurn;
     private bool cycleAllStacks;
     private bool nintendoGamepadLayout;
-    private bool showTurnIncome;
 
     public SettingsScreenViewModel(GameViewModel gameViewModel)
     {
@@ -48,7 +47,6 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         confirmEndTurn = gameViewModel.Settings.ConfirmEndTurn;
         cycleAllStacks = gameViewModel.Settings.CycleAllStacks;
         nintendoGamepadLayout = gameViewModel.Settings.NintendoGamepadLayout;
-        showTurnIncome = gameViewModel.Settings.ShowTurnIncome;
 
         gameViewModel.PropertyChanged += OnGamePropertyChanged;
     }
@@ -313,21 +311,9 @@ internal sealed class SettingsScreenViewModel : AbstractScreenViewModel
         return true;
     }
 
-    public bool ShowTurnIncome
-    {
-        get => showTurnIncome;
-        set
-        {
-            if (SetProperty(ref showTurnIncome, value))
-            {
-                Apply();
-            }
-        }
-    }
-
     private void Apply()
     {
-        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout, cursorSpeedPercent, cycleAllStacks, showTurnIncome));
+        gameViewModel.UpdateSettings(GameSettings.Create(soundVolume, musicVolume, gameViewModel.IsWindowed, renderResolution, autoSaveInterval, autoSaveLimit, battleSpeed, uiSize, lockCursor, movementSpeed, interfaceLanguage, audioLanguage, gameViewModel.Settings.BattlePosition, reachHighlight, allowPathBattles, mapGrid, confirmEndTurn, nintendoGamepadLayout, cursorSpeedPercent, cycleAllStacks));
     }
 
     private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)

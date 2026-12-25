@@ -61,9 +61,7 @@
                    ContentTemplate="{StaticResource CapitalBuildingTooltipTemplate}" />
         </ToolTip.Tip>
         <local:SpriteVisual SpriteKey="{Binding SpriteKey}" Stretch="Uniform" CanvasSize="{StaticResource CapitalSceneCanvasSize}" ClipToBounds="False" />
-        <local:AnimationVisual AnimationKey="{Binding AnimationKey}"
-                               Stretch="Uniform"
-                               IsVisible="{Binding AnimationKey, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <local:AnimationVisual AnimationKey="{Binding AnimationKey}" Stretch="Uniform" />
       </Grid>
     </DataTemplate>
   </UserControl.Resources>
@@ -111,7 +109,7 @@
 
   <Panel>
     <Panel ClipToBounds="True">
-      <ItemsControl Classes="capital-scene-frame"
+      <ItemsControl Classes="capital-scene-frame cached"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
                     ItemsSource="{Binding Layers}"
