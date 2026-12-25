@@ -8,6 +8,7 @@ import "google/protobuf/empty.proto";
 service GameControl {
   rpc Challenge (ChallengeRequest) returns (ControlResult);
   rpc Execute (SignedCommand) returns (ControlResult);
+  rpc Watch (SignedCommand) returns (stream GameChange);
 }
 
 service Agent {
@@ -23,6 +24,7 @@ enum ToolKind {
   TOOL_KIND_TAKE_CONTROL = 4;
   TOOL_KIND_ACT = 5;
   TOOL_KIND_RELEASE_CONTROL = 6;
+  TOOL_KIND_LOGS = 7;
 }
 
 enum ControlStatus {
@@ -41,6 +43,23 @@ enum ControlStatus {
   CONTROL_STATUS_ACCEPTED = 12;
   CONTROL_STATUS_RELEASED = 13;
   CONTROL_STATUS_HIDDEN = 14;
+}
+
+message GameChange {
+  uint64 revision = 1;
+  repeated ControlCommand commands = 2;
+}
+
+enum LogSource {
+  LOG_SOURCE_UNSPECIFIED = 0;
+  LOG_SOURCE_WORLD = 1;
+  LOG_SOURCE_BATTLE = 2;
+}
+
+message LogLine {
+  uint64 sequence = 1;
+  string text = 2;
+  LogSource source = 3;
 }
 
 message ChallengeRequest { string key_id = 1; }
@@ -73,6 +92,7 @@ message ControlArguments {
   optional string item = 10;
   optional string stack = 11;
   optional string city = 12;
+  optional uint64 log_after = 13;
 }
 
 message ControlResult {
@@ -90,6 +110,8 @@ message ControlResult {
   repeated InspectionCard items = 12;
   repeated InspectionCard stacks = 13;
   repeated InspectionCard cities = 14;
+  repeated LogLine logs = 15;
+  optional uint64 log_sequence = 16;
 }
 
 message InspectionCard { string id = 1; string text = 2; }
@@ -532,4 +554,3 @@ message AttackTileCommand {
   uint32 line = 3;
   uint32 flank = 4;
 }
-

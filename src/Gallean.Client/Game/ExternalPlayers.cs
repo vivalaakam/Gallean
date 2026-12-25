@@ -120,7 +120,7 @@ internal static class ExternalObservation
         List<ExternalStack> stacks = [];
         List<ExternalCity> cities = [];
         List<ExternalMapObject> mapObjects = [];
-        ExternalMap map = BuildMap(state, player);
+        ExternalMap map = BuildMap(state, player, WorldPlan.For(state));
 
         foreach (WorldFortification fortification in state.Fortifications.Values)
         {
@@ -1692,24 +1692,22 @@ internal static class ExternalObservation
         return null;
     }
 
-    private static ExternalMap BuildMap(WorldState state, WorldPlayer player)
+    private static ExternalMap BuildMap(WorldState state, WorldPlayer player, WorldPlan plan)
     {
-        List<string> rows = [];
+        List<string> rows = new(state.Map.Height);
+        StringBuilder row = new(state.Map.Width * 2);
 
         for (int y = 0; y < state.Map.Height; y++)
         {
-            char[] row = new char[state.Map.Width];
+            row.Clear();
 
             for (int x = 0; x < state.Map.Width; x++)
             {
-                WorldMapCell cell = state.Map.GetCellAt(new WorldPosition(x, y));
-                int code = Sees(state, player, new WorldPosition(x, y))
-                    ? (int)cell.Terrain + (int)cell.Feature * 8
-                    : 31;
-                row[x] = code < 10 ? (char)('0' + code) : (char)('A' + code - 10);
+                byte code = ExternalMapCodec.Encode(state, plan, player, new WorldPosition(x, y));
+                ExternalMapCodec.AppendHex(row, code);
             }
 
-            rows.Add(new string(row));
+            rows.Add(row.ToString());
         }
 
         return new ExternalMap(state.Map.Width, state.Map.Height, rows);

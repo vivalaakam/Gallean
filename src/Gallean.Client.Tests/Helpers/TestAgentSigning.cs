@@ -49,6 +49,7 @@ internal sealed class TestAgentSigning
         if (fields.TryGetProperty("item", out var item)) args.Item = item.GetString();
         if (fields.TryGetProperty("stack", out var stack)) args.Stack = stack.GetString();
         if (fields.TryGetProperty("city", out var city)) args.City = city.GetString();
+        if (fields.TryGetProperty("log_after", out var logAfter)) args.LogAfter = logAfter.GetUInt64();
         ControlCommand command = new()
         {
             Tool = tool switch
@@ -59,27 +60,12 @@ internal sealed class TestAgentSigning
                 "take_control" => ToolKind.TakeControl,
                 "act" => ToolKind.Act,
                 "release_control" => ToolKind.ReleaseControl,
+                "logs" => ToolKind.Logs,
                 _ => throw new ArgumentException("Unknown tool", nameof(tool)),
             },
             Arguments = args,
         };
-        SignedCommand request = new() { Command = command };
-        if (signed)
-        {
-            request.KeyId = KeyId;
-            request.Sequence = replay ? sequence : ++sequence;
-            string number = request.Sequence.ToString(CultureInfo.InvariantCulture);
-            byte[] message = [.. Encoding.UTF8.GetBytes($"{epoch}\n{number}\n"), .. command.ToByteArray()];
-            Ed25519Signer signer = new();
-            signer.Init(true, key);
-            signer.BlockUpdate(message, 0, message.Length);
-            byte[] signature = signer.GenerateSignature();
-            if (tamper)
-            {
-                signature[0] ^= 1;
-            }
-            request.Signature = ByteString.CopyFrom(signature);
-        }
+        SignedCommand request = Sign(command, signed, replay, tamper);
 
         try
         {
@@ -107,6 +93,32 @@ internal sealed class TestAgentSigning
         {
             return JsonDocument.Parse(JsonSerializer.Serialize(new { error = new { message = ex.Status.Detail } }));
         }
+    }
+
+    public AsyncServerStreamingCall<GameChange> Watch(GameControl.GameControlClient client) =>
+        client.Watch(Sign(new ControlCommand { Tool = ToolKind.Observe }), deadline: DateTime.UtcNow.AddSeconds(15));
+
+    private SignedCommand Sign(ControlCommand command, bool signed = true, bool replay = false, bool tamper = false)
+    {
+        SignedCommand request = new() { Command = command };
+        if (signed)
+        {
+            request.KeyId = KeyId;
+            request.Sequence = replay ? sequence : ++sequence;
+            string number = request.Sequence.ToString(CultureInfo.InvariantCulture);
+            byte[] message = [.. Encoding.UTF8.GetBytes($"{epoch}\n{number}\n"), .. command.ToByteArray()];
+            Ed25519Signer signer = new();
+            signer.Init(true, key);
+            signer.BlockUpdate(message, 0, message.Length);
+            byte[] signature = signer.GenerateSignature();
+            if (tamper)
+            {
+                signature[0] ^= 1;
+            }
+            request.Signature = ByteString.CopyFrom(signature);
+        }
+
+        return request;
     }
 
     private static DateTime Deadline => DateTime.UtcNow.AddSeconds(5);
