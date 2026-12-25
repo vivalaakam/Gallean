@@ -28,11 +28,12 @@ public sealed class GameSaveStore(string saveDirectory, int autoSaveLimit)
         GameSaveId? id,
         GameSaveMetadata metadata,
         WorldState worldState,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SavedAgentKey[]? agentKeys = null)
     {
         using IDisposable operation = await BeginOperationAsync(cancellationToken);
 
-        GameSaveEntry entry = await WriteAsync(id ?? GetNewId(), metadata, worldState, cancellationToken);
+        GameSaveEntry entry = await WriteAsync(id ?? GetNewId(), metadata, worldState, agentKeys, cancellationToken);
 
         await PruneAsync(cancellationToken);
 
@@ -290,6 +291,7 @@ public sealed class GameSaveStore(string saveDirectory, int autoSaveLimit)
         GameSaveId id,
         GameSaveMetadata metadata,
         WorldState worldState,
+        SavedAgentKey[]? agentKeys,
         CancellationToken cancellationToken)
     {
         if (metadata.Name.Length > GameSaveMetadata.MaxNameLength)
@@ -309,7 +311,7 @@ public sealed class GameSaveStore(string saveDirectory, int autoSaveLimit)
         {
             await JsonSerializer.SerializeAsync(
                 compressStream,
-                GameSave.Create(metadata, worldState),
+                GameSave.Create(metadata, worldState, agentKeys),
                 GameSaveJsonSerializerContext.Default.GameSave,
                 cancellationToken);
         }

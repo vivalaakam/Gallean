@@ -7,6 +7,9 @@ internal sealed partial class WorldScreenViewModel
 {
     private sealed class EventActionPlayer(WorldScreenViewModel parent) : IWorldEventActionVisitor<Empty>
     {
+        private readonly HashSet<LootScreenViewModel> lootPrompts = [];
+        private readonly HashSet<ScenarioEventPopupViewModel> dialogPrompts = [];
+
         public WorldAnimationState? ActiveAnimation { get; private set; }
         public AbstractScreenViewModel? ActiveScreen { get; private set; }
 
@@ -64,6 +67,22 @@ internal sealed partial class WorldScreenViewModel
             return Empty.Value;
         }
 
+        public void PromptOpenLoot()
+        {
+            if (ActiveScreen is LootScreenViewModel loot && loot.IsOpen)
+            {
+                PromptLoot(loot);
+            }
+        }
+
+        public void PromptOpenDialog()
+        {
+            if (ActiveScreen is ScenarioEventPopupViewModel dialog && dialog.IsOpen)
+            {
+                PromptDialog(dialog);
+            }
+        }
+
         Empty IWorldEventActionVisitor<Empty>.Visit(WorldEventAction.Screen action)
         {
             AbstractScreenViewModel screen = CreateScreen(action);
@@ -71,7 +90,95 @@ internal sealed partial class WorldScreenViewModel
             ActiveScreen = screen;
             parent.Game.OpenScreen(screen);
 
+            if (screen is LootScreenViewModel loot)
+            {
+                PromptLoot(loot);
+            }
+            else if (screen is ScenarioEventPopupViewModel dialog)
+            {
+                PromptDialog(dialog);
+            }
+            else if (screen is LeaderUpgradeViewModel upgrade && parent.GameModel.IsExternal(parent.Snapshot.ViewPlayerId))
+            {
+                parent.ResolveExternalLeaderUpgradeAsync(upgrade).FileAndForget();
+            }
+            else if (screen is HotseatTurnScreenViewModel hotseat && parent.GameModel.IsExternal(hotseat.PlayerId))
+            {
+                hotseat.Close();
+            }
+            else if (screen is ManagementScreenViewModel && parent.GameModel.IsExternal(parent.Snapshot.ViewPlayerId))
+            {
+                parent.Game.CloseScreen(screen);
+            }
+
             return Empty.Value;
+        }
+
+        private void PromptLoot(LootScreenViewModel loot)
+        {
+            if (!parent.GameModel.IsExternal(parent.Snapshot.ViewPlayerId) || !lootPrompts.Add(loot))
+            {
+                return;
+            }
+
+            PromptLootAsync(loot).FileAndForget();
+        }
+
+        private void PromptDialog(ScenarioEventPopupViewModel dialog)
+        {
+            if (!parent.GameModel.IsExternal(parent.Snapshot.ViewPlayerId) || !dialogPrompts.Add(dialog))
+            {
+                return;
+            }
+
+            PromptDialogAsync(dialog).FileAndForget();
+        }
+
+        private async Task PromptDialogAsync(ScenarioEventPopupViewModel dialog)
+        {
+            WorldPlayerId playerId = parent.Snapshot.ViewPlayerId;
+
+            try
+            {
+                while (dialog.IsOpen && parent.GameModel.IsExternal(playerId))
+                {
+                    bool confirmed = await parent.GameModel.ConfirmExternalDialogAsync(playerId, dialog.FormatAgentDialog());
+
+                    if (!confirmed)
+                    {
+                        break;
+                    }
+
+                    dialog.Close();
+                }
+            }
+            catch (ExternalPlayerException ex)
+            {
+                parent.GameModel.ReleaseExternal(playerId);
+                parent.GameModel.Log.Error("External AI failed to confirm the dialog.", ex);
+                parent.Game.ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
+            }
+        }
+
+        private async Task PromptLootAsync(LootScreenViewModel loot)
+        {
+            WorldPlayerId playerId = parent.Snapshot.ViewPlayerId;
+
+            try
+            {
+                bool confirmed = await parent.GameModel.ConfirmExternalLootAsync(playerId, loot.FormatAgentReport());
+
+                if (confirmed && loot.IsOpen)
+                {
+                    loot.Close();
+                }
+            }
+            catch (ExternalPlayerException ex)
+            {
+                parent.GameModel.ReleaseExternal(playerId);
+                parent.GameModel.Log.Error("External AI failed to confirm the treasure.", ex);
+                parent.Game.ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
+            }
         }
 
         private async Task PlayBattleAsync(WorldPosition position)
@@ -120,13 +227,19 @@ internal sealed partial class WorldScreenViewModel
             return action switch
             {
                 WorldEventAction.Loading => new LoadingScreenViewModel(Tr("Loading world…"), TimeSpan.Zero, TimeSpan.Zero),
-                WorldEventAction.HotseatTurn hotseatTurn => new HotseatTurnScreenViewModel(parent.GameModel, hotseatTurn.PlayerId, hotseatTurn.LordName, hotseatTurn.RaceName, hotseatTurn.PortraitKey),
-                WorldEventAction.ScenarioPopup popup => new ScenarioEventPopupViewModel(popup.Messages, parent.GameModel.ModId),
+                WorldEventAction.HotseatTurn hotseatTurn => new HotseatTurnScreenViewModel(
+                    parent.GameModel,
+                    parent.Game,
+                    hotseatTurn.PlayerId,
+                    hotseatTurn.LordName,
+                    hotseatTurn.RaceName,
+                    hotseatTurn.PortraitKey),
+                WorldEventAction.ScenarioPopup popup => new ScenarioEventPopupViewModel(parent.GameModel, parent.Game, popup.Messages, parent.GameModel.ModId),
                 WorldEventAction.ObjectiveChange change => new ObjectiveChangeScreenViewModel(change.Objective, parent.GameModel.ModId),
-                WorldEventAction.RuinLoot loot => LootScreenViewModel.CreateForRuin(parent.GameModel, loot.Resources, loot.Item),
-                WorldEventAction.ItemsReceive items => LootScreenViewModel.CreateForItems(parent.GameModel, items.Items),
-                WorldEventAction.SpellsReceive spells => LootScreenViewModel.CreateForSpells(parent.GameModel, spells.Spells),
-                WorldEventAction.ResourcesCapture capture => LootScreenViewModel.CreateForCapturedResources(capture.Resources),
+                WorldEventAction.RuinLoot loot => LootScreenViewModel.CreateForRuin(parent.GameModel, parent.Game, loot.Resources, loot.Item),
+                WorldEventAction.ItemsReceive items => LootScreenViewModel.CreateForItems(parent.GameModel, parent.Game, items.Items),
+                WorldEventAction.SpellsReceive spells => LootScreenViewModel.CreateForSpells(parent.GameModel, parent.Game, spells.Spells),
+                WorldEventAction.ResourcesCapture capture => LootScreenViewModel.CreateForCapturedResources(parent.GameModel, parent.Game, capture.Resources),
                 WorldEventAction.LeaderUpgrade upgrade => new LeaderUpgradeViewModel(parent.GameModel, parent.Game, upgrade.StackId),
                 WorldEventAction.DiplomacyProposal diplomacy => new DiplomacyProposalViewModel(parent.GameModel, parent.Game, diplomacy.Proposal),
                 WorldEventAction.ThiefAction thief => new ThiefActionScreenViewModel(parent.GameModel, parent.Game, thief.StackId, thief.TargetPosition),

@@ -711,7 +711,7 @@ internal sealed partial class WorldRenderComposer(
         return IsObjectVisible(visibility, new WorldFootprint(position, 1, 1));
     }
 
-    private static bool IsObjectVisible(WorldVisibility visibility, WorldFootprint footprint)
+    internal static bool IsObjectVisible(WorldVisibility visibility, WorldFootprint footprint)
     {
         WorldPosition topLeft = footprint.TopLeft;
         WorldPosition bottomRight = new(topLeft.X + footprint.Width - 1, topLeft.Y + footprint.Height - 1);

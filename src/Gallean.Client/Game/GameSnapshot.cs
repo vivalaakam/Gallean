@@ -3,11 +3,15 @@ namespace Gallean.Client;
 internal sealed record GameSnapshot(
     WorldState WorldState,
     BattleState? BattleState,
-    WorldPlayerId ViewPlayerId)
+    int ActiveActions,
+    WorldPlayerId ViewPlayerId,
+    bool ViewPlayerIsExternal = false)
 {
+    public bool IsBusy => ActiveActions > 0;
+
     public bool IsViewPlayerTurn => WorldState.TurnInfo.CurrentPlayerId == ViewPlayerId;
 
-    public bool IsSaveAllowed => IsViewPlayerTurn && BattleState is null;
+    public bool IsSaveAllowed => !IsBusy && IsViewPlayerTurn && BattleState is null;
 
     public bool IsGameEnded => WorldState.ScenarioState.IsEnded;
 }

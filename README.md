@@ -95,3 +95,49 @@ The game needs a `.galleanpack` with assets. [Packer](tools/Packer) can build on
 ---
 
 <sub>Gallean is an independent fan project, unaffiliated with Strategy First. Disciples is a trademark of its respective owners.</sub>
+
+## Local game control
+
+The desktop client serves gRPC over HTTP/2 at `http://127.0.0.1:7421`.
+The shared [protobuf schema](protocol/gallean.proto) defines `GameControl` for
+agents connecting to the game and `Agent` for direct decisions and event notifications.
+
+- The agent uses Ed25519. Pass `--key HEX` or set `GALLEAN_AGENT_KEY` to use a
+  32-byte seed. The agent generates and saves a key in `~/.gallean-agent/` by default.
+- Call `GameControl.Challenge` with the first 16 bytes of SHA-256 of the
+  public key in lowercase hex. For each `GameControl.Execute` call, sign the
+  epoch, a newline, the increasing decimal sequence, another newline, and
+  the generated protobuf encoding of `ControlCommand`. Both implementations
+  encode fields in field-number order and omit default values. Put the typed
+  command in `SignedCommand.command`, alongside the key ID, sequence and raw signature.
+- Set `ControlCommand.tool` to `TOOL_KIND_CONNECT` with the hex public key
+  in `arguments.public_key` to request approval.
+  Compare the displayed pairing phrase before approving the agent. In hotseat,
+  each player approves separately. Saves retain approved public keys and their
+  player permissions. A new scenario needs its own approval.
+- Use `TOOL_KIND_OBSERVE` to read the visible state and legal commands,
+  `TOOL_KIND_INSPECT` for visible unit and item cards, and `TOOL_KIND_ACT`
+  to submit a command index with the observation's `nonce`. Results use
+  `ControlStatus`, a typed `Snapshot`, and `CommandKind` with a `oneof` of
+  command parameters. Nonces and command indexes use integer fields.
+- Use `TOOL_KIND_TAKE_CONTROL` with `arguments.autoplay = true` for exclusive control. Include the
+  returned `session` in `TOOL_KIND_OBSERVE` to receive the next pending decision.
+  Submit the `session` and the observation's `decision` with the command index.
+  Use `TOOL_KIND_RELEASE_CONTROL` with the session to return control. An exclusive
+  decision that goes unanswered for two minutes also returns control.
+
+Build the agent with `protoc` installed and Gallean checked out as a sibling
+directory, or point `GALLEAN_PROTOCOL_DIR` to Gallean's `protocol` directory.
+
+In the sibling `gallean-agent` directory, run `cargo run` for suggestions in the
+log or `cargo run -- tui` to select and send individual commands with Enter.
+The Situation panel lists resources, acquired buildings, visible cities with
+your garrisons, unexplored ruins, and stacks with their units. The Commands list includes healing
+and resurrecting units in your cities when a healing building is constructed,
+constructing available buildings, and attacking visible enemy stacks and
+unexplored ruins. The pairing code appears on the terminal error stream or at the top of the TUI.
+You can switch between the game window and the TUI at any point. Run
+`cargo run -- --autoplay` for automatic play or `cargo run -- tui --autoplay`
+for exclusive control from the terminal UI. To start the TUI with an existing key,
+run `cargo run -- tui --key HEX`. Run `cargo run -- --help`
+or `cargo run -- tui --help` for the available options.

@@ -42,6 +42,7 @@ internal sealed partial class WorldScreenViewModel :
     private TimeSpan stackIdleElapsed;
     private WorldRenderRequest? renderRequest;
     private ActiveMove? activeMove;
+    private TaskCompletionSource? eventsPresented;
     private WorldStackId? hoveredStackItemId;
     private WorldGetPlayerInfoCommand.Result playerInfo;
 
@@ -154,9 +155,16 @@ internal sealed partial class WorldScreenViewModel :
 
     public override ScreenMusic Music => ScreenMusic.Tracks(worldMusicQueue);
 
-    protected override bool IsBusy => base.IsBusy || !Snapshot.IsViewPlayerTurn || !eventQueue.IsIdle || activeMove is not null;
+    protected override bool IsBusy => IsWorldInteractionBlocked || !eventQueue.IsIdle;
+
+    private bool IsWorldInteractionBlocked => base.IsBusy || !Snapshot.IsViewPlayerTurn || Snapshot.ViewPlayerIsExternal || activeMove is not null;
 
     private bool FogEnabled => Game.DevTools.IsFogEnabled;
+
+    private WorldVisibility CreateVisibility(WorldState state)
+    {
+        return WorldVisibility.Create(state, ViewPlayerId, FogEnabled);
+    }
 
     public event Action<WorldPosition, TimeSpan>? CameraFocusRequested;
 
@@ -184,12 +192,31 @@ internal sealed partial class WorldScreenViewModel :
             () => Game.ExitCommand.Execute(null)));
     }
 
+    public Task WaitForPresentedEventsAsync()
+    {
+        ProcessEventQueue();
+        eventActionPlayer.PromptOpenLoot();
+        eventActionPlayer.PromptOpenDialog();
+
+        if (eventQueue.IsIdle)
+        {
+            return Task.CompletedTask;
+        }
+
+        eventsPresented ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        return eventsPresented.Task;
+    }
+
     protected override void OnDispose()
     {
         Game.PropertyChanged -= OnGamePropertyChanged;
         Game.DevTools.PropertyChanged -= OnDevToolsPropertyChanged;
         eventQueue.Dispose();
         finishedStacks.Dispose();
+        TaskCompletionSource? presented = eventsPresented;
+        eventsPresented = null;
+        presented?.TrySetResult();
     }
 
     [RelayCommand]
@@ -276,7 +303,7 @@ internal sealed partial class WorldScreenViewModel :
         if (clickCount == 2 && selected is not null)
         {
             WorldPlan plan = WorldPlan.For(WorldState);
-            WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+            WorldVisibility visibility = CreateVisibility(WorldState);
             WorldFortification? fortification = visibility.GetFortificationAt(plan, selected.Position);
             WorldSite? site = plan.GetSiteEntranceAt(selected.Position);
 
@@ -329,7 +356,7 @@ internal sealed partial class WorldScreenViewModel :
     private bool TryHandleStackAction(WorldPosition position)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldStack? stack = visibility.GetStackAt(plan, position, ViewPlayerId);
 
         if (stack is null || stack.OwnerId != ViewPlayerId)
@@ -398,7 +425,7 @@ internal sealed partial class WorldScreenViewModel :
         if (commandResult.Failed)
         {
             WorldPlan plan = WorldPlan.For(WorldState);
-            WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+            WorldVisibility visibility = CreateVisibility(WorldState);
 
             SetSelectedPath(stack, null);
 
@@ -419,7 +446,7 @@ internal sealed partial class WorldScreenViewModel :
     private bool TryHandleFortificationAction(WorldPosition position)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, position);
 
         if (fortification is null || fortification.Owner != ViewPlayerId)
@@ -435,7 +462,7 @@ internal sealed partial class WorldScreenViewModel :
     private void SelectStackAt(WorldPosition position)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldStack? stack = visibility.GetStackAt(plan, position, ViewPlayerId);
 
         if (stack is not null && stack.OwnerId == ViewPlayerId)
@@ -495,8 +522,7 @@ internal sealed partial class WorldScreenViewModel :
         else if (infoTile is not null)
         {
             WorldPlan plan = WorldPlan.For(WorldState);
-            WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
-
+            WorldVisibility visibility = CreateVisibility(WorldState);
             info = CreatePositionInfo(infoTile.Value, plan, visibility);
 
             if (info is null && infoObject is not null)
@@ -1084,6 +1110,11 @@ internal sealed partial class WorldScreenViewModel :
         return true;
     }
 
+    private void ClearSelectedAction()
+    {
+        SelectActionInternal(null);
+    }
+
     private void SelectActionInternal(WorldCursorAction? action)
     {
         if (action is not null)
@@ -1134,17 +1165,89 @@ internal sealed partial class WorldScreenViewModel :
     }
 
     [RelayCommand(CanExecute = nameof(CanDispatchCommand))]
-    private async Task EndTurnAsync()
+    private Task EndTurnAsync() => ExecutePlayerCommandAsync(new WorldEndTurnCommand());
+
+    internal async Task ExecutePlayerCommandAsync(IWorldCommand<Empty> command)
     {
         SelectActionInternal(null);
         ClearHover();
 
-        if (!await TryDispatchWorldActionAsync(new WorldEndTurnCommand()))
+        if (!await TryDispatchWorldActionAsync(command))
         {
             return;
         }
 
         await Game.ExecuteAiTurnsAsync(this);
+    }
+
+    internal async Task ExecuteExternalCommandAsync(IWorldCommand<Empty> command)
+    {
+        if (command is OpenLeaderUpgradeCommand open)
+        {
+            Game.OpenScreen(new LeaderUpgradeViewModel(GameModel, Game, open.StackId));
+            return;
+        }
+
+        if (command is WorldEndTurnCommand)
+        {
+            ClearSelectedAction();
+            ClearHover();
+            CloseManagementScreens();
+        }
+
+        ICommandResult<WorldCommandError, WorldEvent, Empty> result = await GameModel.World.DispatchCommandAsync(command);
+
+        if (result.Failed)
+        {
+            throw new WorldCommandException(result.Error.Value);
+        }
+
+        if (command is WorldEndTurnCommand)
+        {
+            await Game.ExecuteAiTurnsAsync(this);
+        }
+        else if (GameModel.Snapshot.BattleState is not null)
+        {
+            CloseManagementScreens();
+        }
+    }
+
+    internal async Task ResolveExternalLeaderUpgradeAsync(LeaderUpgradeViewModel screen)
+    {
+        WorldPlayerId playerId = ViewPlayerId;
+
+        try
+        {
+            while (screen.IsOpen &&
+                   GameModel.World.State.Stacks.TryGetValue(screen.StackId, out WorldStack? stack) &&
+                   stack.PendingLeaderUpgrades > 0 &&
+                   !stack.LeaderUpgradePostponed)
+            {
+                if (!await GameModel.ChooseExternalLeaderUpgradeAsync(screen.StackId))
+                {
+                    break;
+                }
+            }
+
+            if (screen.IsOpen)
+            {
+                screen.CloseExternal();
+            }
+        }
+        catch (ExternalPlayerException ex)
+        {
+            GameModel.ReleaseExternal(playerId);
+            GameModel.Log.Error("External AI failed to choose a leader upgrade.", ex);
+            Game.ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
+        }
+    }
+
+    private void CloseManagementScreens()
+    {
+        while (Game.TopScreen is ManagementScreenViewModel management)
+        {
+            Game.CloseScreen(management);
+        }
     }
 
     private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1364,7 +1467,7 @@ internal sealed partial class WorldScreenViewModel :
     private AttackPromptViewModel CreateAttackPrompt(WorldPosition position, Func<Task> attackAction)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldStack? stack = visibility.GetStackAt(plan, position, ViewPlayerId);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, position);
 
@@ -1588,6 +1691,9 @@ internal sealed partial class WorldScreenViewModel :
 
         if (eventQueue.IsIdle)
         {
+            TaskCompletionSource? presented = eventsPresented;
+            eventsPresented = null;
+
             if (IsActive && Snapshot.IsGameEnded)
             {
                 ShowGameEndedScreen();
@@ -1595,6 +1701,7 @@ internal sealed partial class WorldScreenViewModel :
 
             NotifySnapshotGatedCommandsChanged();
             NotifySelectionCommandsChanged();
+            presented?.TrySetResult();
         }
     }
 
@@ -1696,7 +1803,7 @@ internal sealed partial class WorldScreenViewModel :
         Game.OpenGameEndedScreen(gameEnded, new ScenarioId(GameModel.ScenarioId), GameModel.ModId);
     }
 
-    private bool CanDispatchCommand()
+    internal bool CanDispatchCommand()
     {
         return !IsBusy;
     }
@@ -1736,7 +1843,7 @@ internal sealed partial class WorldScreenViewModel :
     private void UpdateStackActions()
     {
         WorldStack? selected = ResolveSelectedStack();
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         List<WorldStack> stacks = [];
 
         foreach (WorldStack stack in WorldState.Stacks.Values)
@@ -2046,7 +2153,7 @@ internal sealed partial class WorldScreenViewModel :
         {
             WorldState state = ResolveDisplayedState();
 
-            if (state.TurnInfo.CurrentPlayerId == ViewPlayerId)
+            if (state.TurnInfo.CurrentPlayerId == ViewPlayerId && !Snapshot.ViewPlayerIsExternal)
             {
                 CursorType = AssetAnimationKey.CursorType.Default;
             }
@@ -2111,7 +2218,7 @@ internal sealed partial class WorldScreenViewModel :
     private AssetAnimationKey.CursorType ResolveHoverCursor(WorldPosition tile)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldStack? selectedStack = ResolveSelectedStack();
         WorldPosition position = ResolveClickTarget(tile);
         WorldStack? stack = visibility.GetStackAt(plan, position, ViewPlayerId);
@@ -2348,7 +2455,7 @@ internal sealed partial class WorldScreenViewModel :
     private WorldPosition ResolveClickTarget(WorldPosition tile)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, tile);
         WorldSite? site = visibility.GetSiteAt(plan, tile);
         WorldStack? selectedStack = ResolveSelectedStack();
@@ -2529,7 +2636,7 @@ internal sealed partial class WorldScreenViewModel :
         }
         else
         {
-            WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+            WorldVisibility visibility = CreateVisibility(WorldState);
 
             foreach (WorldStack stack in WorldState.Stacks.Values)
             {
@@ -2633,7 +2740,7 @@ internal sealed partial class WorldScreenViewModel :
     private WorldFortification? ResolveFortificationBodyAt(WorldPosition position)
     {
         WorldPlan plan = WorldPlan.For(WorldState);
-        WorldVisibility visibility = WorldVisibility.Create(WorldState, ViewPlayerId, FogEnabled);
+        WorldVisibility visibility = CreateVisibility(WorldState);
         WorldFortification? fortification = visibility.GetFortificationAt(plan, position);
 
         if (fortification is not null && position != fortification.Entrance)
