@@ -19,7 +19,7 @@ using Org.BouncyCastle.Crypto.Signers;
 
 namespace Gallean.Client;
 
-internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposable
+internal sealed partial class GameControlServer(GameViewModel game, ILog log) : IDisposable
 {
     private const string Address = "http://127.0.0.1:7421/";
     private const int MaxRequestBytes = 8192;
@@ -30,7 +30,6 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
     private Pairing? pairing;
     private Control? control;
     private static long nextDecisionNonce = DateTime.UtcNow.Ticks;
-    private PlayerDecision? playerDecision;
     private bool quickActionRunning;
 
     public static IDisposable Start(GameViewModel game, ILog log, string address = Address)
@@ -67,6 +66,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
     public void Dispose()
     {
         game.PropertyChanged -= OnGameChanged;
+        StopChanges();
         if (host is { } application)
         {
             host = null;
@@ -87,6 +87,27 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
 
         public override Task<ControlResult> Execute(SignedCommand request, ServerCallContext context) =>
             Invoke(() => server.CallTool(request), context);
+
+        public override async Task Watch(SignedCommand request, IServerStreamWriter<GameChange> stream, ServerCallContext context)
+        {
+            if (context.RequestHeaders.Get("origin") is not null)
+            {
+                throw new RpcException(new Status(StatusCode.PermissionDenied, "Browser origins are unsupported."));
+            }
+            ChangeSubscription subscription = await Dispatcher.UIThread.InvokeAsync(
+                () => server.SubscribeChanges(request), DispatcherPriority.Normal, context.CancellationToken);
+            try
+            {
+                await foreach (GameChange change in subscription.Changes.Reader.ReadAllAsync(context.CancellationToken))
+                {
+                    await stream.WriteAsync(change, context.CancellationToken);
+                }
+            }
+            finally
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => server.UnsubscribeChanges(subscription));
+            }
+        }
 
         private static async Task<ControlResult> Invoke(Func<ControlResult> call, ServerCallContext context)
         {
@@ -145,6 +166,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
             ToolKind.Inspect => Inspect(args),
             ToolKind.TakeControl => TakeControl(args, agent),
             ToolKind.Act => Act(args, agent),
+            ToolKind.Logs => Logs(args),
             _ => throw new InvalidOperationException("Unknown game tool."),
         };
     }
@@ -381,12 +403,15 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         }
 
         GameSnapshot snapshot = screen.GameModel.Snapshot;
-        bool quickActions = screen is WorldScreenViewModel && snapshot.IsSaveAllowed &&
+        AbstractScreenViewModel? continuation = GetContinuationScreen();
+        bool quickActions = continuation is null && screen is WorldScreenViewModel && snapshot.IsSaveAllowed &&
                             args.QuickActions;
         AgentConnection? quickActionAgent = quickActions ? agent : null;
-        if (playerDecision is not { } offer || !offer.Matches(screen) || offer.QuickActionAgent != quickActionAgent)
+        if (agent.PlayerDecision is not { } offer || !offer.Matches(screen, continuation) || offer.QuickActionAgent != quickActionAgent)
         {
-            offer = screen switch
+            offer = continuation is not null
+                ? CreateContinuationDecision(screen, snapshot, continuation)
+                : screen switch
             {
                 WorldScreenViewModel world => CreateWorldDecision(world, snapshot, quickActionAgent),
                 LeaderUpgradeViewModel upgrade => CreateDecision(upgrade, snapshot,
@@ -415,7 +440,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
                     battle.GameModel.PrepareExternalBattleTurn(snapshot), battle.ExecutePlayerCommandAsync),
                 _ => throw new InvalidOperationException("There is no playable screen."),
             };
-            playerDecision = offer;
+            agent.PlayerDecision = offer;
         }
 
         if (args.HasIfNonce && args.IfNonce.ToString(CultureInfo.InvariantCulture) == offer.Nonce)
@@ -451,7 +476,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         }
 
         ExternalCommand[] commands = [.. prepared.Act.Commands, new ExternalCommand.QuickSave(), new ExternalCommand.QuickLoad()];
-        return new PlayerDecision(world, snapshot, world.GameModel.SnapshotNonce, prepared.Act with { Commands = commands },
+        return new PlayerDecision(world, snapshot, prepared.Act with { Commands = commands },
             index => commands[index] switch
             {
                 ExternalCommand.QuickSave => ExecuteQuickActionAsync(game.QuickSaveCommand),
@@ -482,21 +507,53 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         AbstractGameScreenViewModel screen, GameSnapshot snapshot, PreparedAct<TCommand> prepared,
         Func<TCommand, Task> execute)
     {
-        return new PlayerDecision(screen, snapshot, screen.GameModel.SnapshotNonce,
-            prepared.Act, index => execute(prepared.CommandAt(index)));
+        return new PlayerDecision(screen, snapshot,
+            prepared.Act, index => execute(prepared.CommandAt(index)),
+            DialogPage: (screen as ScenarioEventPopupViewModel)?.Messages.Count ?? 0);
+    }
+
+    private AbstractScreenViewModel? GetDecisionScreen() =>
+        game.Screens.LastOrDefault(candidate => candidate.CanContinue || candidate is
+            WorldScreenViewModel or BattleScreenViewModel or ManagementScreenViewModel or LeaderUpgradeViewModel);
+
+    private AbstractScreenViewModel? GetContinuationScreen() =>
+        GetDecisionScreen() is ObjectiveChangeScreenViewModel or ThiefActionResultScreenViewModel
+            ? GetDecisionScreen() : null;
+
+    private PlayerDecision CreateContinuationDecision(
+        AbstractGameScreenViewModel screen, GameSnapshot snapshot, AbstractScreenViewModel continuation)
+    {
+        string message = continuation switch
+        {
+            ObjectiveChangeScreenViewModel objective => objective.Objective,
+            ThiefActionResultScreenViewModel result => result.ActionName + "\n" + result.Text,
+            _ => throw new InvalidOperationException("Unknown continuation screen."),
+        };
+        var prepared = screen.GameModel.PrepareExternalDialog(snapshot, new ExternalDialog("", message));
+        return new PlayerDecision(screen, snapshot, prepared.Act, index =>
+        {
+            prepared.CommandAt(index);
+            continuation.Close();
+            return Task.CompletedTask;
+        }, ContinuationScreen: continuation);
     }
 
     internal AbstractGameScreenViewModel? GetPlayableScreen()
     {
         AbstractGameScreenViewModel? screen;
 
-        switch (game.TopScreen)
+        // UI overlays do not change the game phase or hide an underlying decision.
+        switch (GetDecisionScreen())
         {
             case WorldScreenViewModel world when world.CanDispatchCommand():
                 screen = world;
                 break;
+            case ObjectiveChangeScreenViewModel or ThiefActionResultScreenViewModel:
+                screen = game.RootScreen is WorldScreenViewModel messageWorld
+                    ? ResolvePlayableWorldScreen(messageWorld.GameModel) : null;
+                break;
             case ManagementScreenViewModel management:
-                screen = ResolvePlayableWorldScreen(management);
+                screen = ResolvePlayableWorldScreen(management.GameModel);
                 break;
             case LeaderUpgradeViewModel upgrade:
                 screen = ResolvePlayableLeaderUpgrade(upgrade);
@@ -539,14 +596,14 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         return game.RootScreen is WorldScreenViewModel world && ReferenceEquals(world.GameModel, model) ? world : null;
     }
 
-    private WorldScreenViewModel? ResolvePlayableWorldScreen(ManagementScreenViewModel management)
+    private WorldScreenViewModel? ResolvePlayableWorldScreen(GameModel model)
     {
-        if (GetWorldRoot(management.GameModel) is not { } world)
+        if (GetWorldRoot(model) is not { } world)
         {
             return null;
         }
 
-        GameSnapshot snapshot = management.GameModel.Snapshot;
+        GameSnapshot snapshot = model.Snapshot;
 
         if (snapshot.IsBusy || snapshot.IsGameEnded || snapshot.BattleState is not null ||
             !snapshot.IsViewPlayerTurn || snapshot.ViewPlayerIsExternal)
@@ -647,13 +704,13 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
             throw new InvalidOperationException("Set autoplay to true to request exclusive control.");
         }
 
-        if (GetPlayableScreen() is not { } screen)
+        if (GetContinuationScreen() is not null || GetPlayableScreen() is not { } screen)
         {
             return Status(ControlStatus.Unavailable);
         }
 
         CloseManagementScreens();
-        playerDecision = null;
+        foreach (AgentConnection connected in connections.Values) connected.PlayerDecision = null;
         WorldPlayerId viewPlayer = screen is HotseatTurnScreenViewModel hotseat
             ? hotseat.PlayerId
             : screen.GameModel.Snapshot.ViewPlayerId;
@@ -712,6 +769,10 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
 
     private void OnGameChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(GameViewModel.TopScreen))
+        {
+            PublishPromptChange();
+        }
         if (e.PropertyName != nameof(GameViewModel.RootScreen))
         {
             return;
@@ -726,11 +787,12 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
 
     private void SetGame(GameModel? model)
     {
+        StopChanges();
         connectionGame = model;
+        StartChanges();
         signingEpoch = RandomNumberGenerator.GetHexString(32, lowercase: true);
         connections.Clear();
         pairing = null;
-        playerDecision = null;
         if (control is { } current)
         {
             Release(current);
@@ -759,6 +821,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
 
         Decision decision = new(act, report);
         current.Pending = decision;
+        PublishChanges([GameChangeSet.Command(ToolKind.Observe)]);
         try
         {
             return await decision.Reply.Task.WaitAsync(TimeSpan.FromMinutes(2));
@@ -797,7 +860,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         int index = (int)args.Command;
         if (!args.HasSession)
         {
-            if (playerDecision is not { } offer || (!args.HasNonce || offer.Nonce != args.Nonce.ToString(CultureInfo.InvariantCulture)) || !offer.Matches(GetPlayableScreen()))
+            if (agent.PlayerDecision is not { } offer || (!args.HasNonce || offer.Nonce != args.Nonce.ToString(CultureInfo.InvariantCulture)) || !offer.Matches(GetPlayableScreen(), GetContinuationScreen()))
             {
                 throw new InvalidOperationException("The game changed. Observe again before choosing a command.");
             }
@@ -809,7 +872,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
                 throw new InvalidOperationException("Quick actions must be requested by the agent submitting them.");
             }
 
-            playerDecision = null;
+            agent.PlayerDecision = null;
             _ = ExecutePlayerCommandAsync(offer, index);
             return Status(ControlStatus.Accepted);
         }
@@ -872,6 +935,7 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
         public byte[] PublicKey { get; } = publicKey;
         public long Sequence { get; set; }
         public DateTimeOffset LastSeen { get; set; } = DateTimeOffset.UtcNow;
+        public PlayerDecision? PlayerDecision { get; set; }
         public HashSet<WorldPlayerId> Allowed { get; } = [];
         public HashSet<WorldPlayerId> Denied { get; } = [];
     }
@@ -891,14 +955,17 @@ internal sealed class GameControlServer(GameViewModel game, ILog log) : IDisposa
     }
 
     private sealed record PlayerDecision(
-        AbstractGameScreenViewModel Screen, GameSnapshot Snapshot, long Revision, ExternalAct Payload, Func<int, Task> Execute, AgentConnection? QuickActionAgent = null)
+        AbstractGameScreenViewModel Screen, GameSnapshot Snapshot, ExternalAct Payload, Func<int, Task> Execute, AgentConnection? QuickActionAgent = null, AbstractScreenViewModel? ContinuationScreen = null, int DialogPage = 0)
     {
         public string Nonce { get; } = Interlocked.Increment(ref nextDecisionNonce).ToString(CultureInfo.InvariantCulture);
 
-        public bool Matches(AbstractGameScreenViewModel? screen)
+        public bool Matches(AbstractGameScreenViewModel? screen, AbstractScreenViewModel? continuation = null)
         {
-            return ReferenceEquals(screen, Screen) && ReferenceEquals(Screen.GameModel.Snapshot, Snapshot) &&
-                   Screen.GameModel.SnapshotNonce == Revision;
+            GameSnapshot current = Screen.GameModel.Snapshot;
+            return ReferenceEquals(continuation, ContinuationScreen) && ReferenceEquals(screen, Screen) &&
+                   current.WorldState == Snapshot.WorldState && current.BattleState == Snapshot.BattleState &&
+                   current.ViewPlayerId == Snapshot.ViewPlayerId && current.ViewPlayerIsExternal == Snapshot.ViewPlayerIsExternal &&
+                   DialogPage == ((Screen as ScenarioEventPopupViewModel)?.Messages.Count ?? 0);
         }
     }
 

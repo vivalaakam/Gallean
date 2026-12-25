@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -88,6 +89,54 @@ public sealed class ExternalPlayerTests
         using JsonDocument changed = await ToolAsync("observe", new { if_nonce = quickNonce });
         Assert.That(Result(changed).GetProperty("status").GetString(), Is.EqualTo("ready"));
         Assert.That(CommandNames(changed), Is.EqualTo(regularCommands));
+
+        game.ShowDetails(new object());
+        using JsonDocument detailsOffer = await ToolAsync("observe", new { });
+        Assert.That(Result(detailsOffer).GetProperty("status").GetString(), Is.EqualTo("ready"));
+        Assert.That(CommandNames(detailsOffer), Is.EqualTo(regularCommands));
+        Assert.That(Result(detailsOffer).TryGetProperty("snapshot", out _), Is.True);
+        game.HideDetails();
+
+        AbstractScreenViewModel[] overlays =
+        [
+            new GameMenuViewModel(model, game),
+            new SettingsScreenViewModel(game),
+            new BattleLogPopupViewModel([]),
+            new TextPromptViewModel(TextSpans.FromText("title"), "message", "", "", 20, _ => Task.CompletedTask),
+        ];
+        foreach (AbstractScreenViewModel overlay in overlays)
+        {
+            game.OpenScreen(overlay);
+            game.ShowDetails(new object());
+            using JsonDocument overlayOffer = await ToolAsync("observe", new { });
+            Assert.That(Result(overlayOffer).GetProperty("status").GetString(), Is.EqualTo("ready"), overlay.GetType().Name);
+            Assert.That(CommandNames(overlayOffer), Is.EqualTo(regularCommands), overlay.GetType().Name);
+            game.CloseScreen(overlay);
+        }
+
+        AbstractScreenViewModel[] messages =
+        [
+            new ObjectiveChangeScreenViewModel("New objective", null),
+            ThiefActionResultScreenViewModel.CreateMineSpyDiscovery("Spy", "Lord", "Humans", null),
+        ];
+        foreach (AbstractScreenViewModel message in messages)
+        {
+            game.OpenScreen(message);
+            game.ShowDetails(new object());
+            using JsonDocument messageOffer = await ToolAsync("observe", new { quick_actions = true });
+            Assert.That(CommandNames(messageOffer), Is.EqualTo(new[] { "confirm" }));
+            using JsonDocument autoplay = await ToolAsync("take_control", new { autoplay = true });
+            Assert.That(Result(autoplay).GetProperty("status").GetString(), Is.EqualTo("unavailable"));
+            Assert.That(Result(messageOffer).GetProperty("snapshot").GetProperty("dialog").GetProperty("text").GetString(), Is.Not.Empty);
+            string? messageNonce = Result(messageOffer).GetProperty("nonce").GetString();
+            using JsonDocument confirmed = await SendCommandAsync(messageNonce);
+            Assert.That(Result(confirmed).GetProperty("status").GetString(), Is.EqualTo("accepted"));
+            Assert.That(message.IsOpen, Is.False);
+            using JsonDocument resumedWorld = await ToolAsync("observe", new { });
+            Assert.That(CommandNames(resumedWorld), Is.EqualTo(regularCommands));
+            using JsonDocument staleMessage = await SendCommandAsync(messageNonce);
+            Assert.That(staleMessage.RootElement.GetProperty("error").GetProperty("message").GetString(), Does.Contain("changed"));
+        }
 
         using JsonDocument replayed = await ToolAsync("observe", new { }, replay: true);
         Assert.That(Result(replayed).GetProperty("status").GetString(), Is.EqualTo("connection_required"));
@@ -232,7 +281,7 @@ public sealed class ExternalPlayerTests
     }
 
     [Test]
-    public void BattleSnapshotDescribesBothSides()
+    public async Task BattleSnapshotDescribesBothSides()
     {
         WorldMap map = TestHelpers.SimpleMap(3, 1);
         UnitDefinition humanDefinition = TestHelpers.SimpleUnitDefinition("human-unit", maxHitpoints: 60, initiative: 50, damage: 50) with
@@ -385,6 +434,32 @@ public sealed class ExternalPlayerTests
         Assert.That(confirmSnapshot.Stacks.Count == 0, Is.True);
         Assert.That(!confirmSnapshot.HasReward, Is.True);
         Assert.That(confirmSnapshot.BattleUnits.Count == 0, Is.True);
+
+        using GameModel model = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
+        await model.World.DispatchCommandAsync(new WorldStartGameCommand());
+        using GameViewModel game = new TestGameViewModelBuilder().Build();
+        WorldScreenViewModel worldScreen = new(model, game, new RandomProvider(0));
+        game.ShowScreen(worldScreen);
+        worldScreen.CompleteGameStart();
+        await model.RunAsync(() => session.StartBattle(new BattleSession(
+            session.EngineContext, battle, NullBattleUnitUpgradeResolver.Instance, _ => { },
+            isAttackerAi: false, isDefenderAi: true, canAutoResolve: true, new WorldPosition(0, 0))));
+        using GameControlServer server = new(game, NullLog.Instance);
+        Assert.That(server.GetPlayableScreen(), Is.Null, "A live battle must never fall back to the world screen.");
+        BattleScreenViewModel battleScreen = new(model, model.ActiveBattle!, game,
+            new TestMetadataProviderBuilder()
+                .WithAnimation(new AssetAnimationKey.BattleUnit(humanDefinition.Id, AssetAnimationKey.BattleUnitPose.Idle, BattleSide.Attacker) { ModId = null }, new AssetAnimationMetadata(1, 80, 120, 0, 0, null, null))
+                .WithAnimation(new AssetAnimationKey.BattleUnit(aiDefinition.Id, AssetAnimationKey.BattleUnitPose.Idle, BattleSide.Defender) { ModId = null }, new AssetAnimationMetadata(1, 80, 120, 0, 0, null, null))
+                .Build(), NullAssetPreloader.Instance,
+            MusicQueue.Create([new AssetSoundKey.BattleMusic(Variant: 0) { ModId = null }], isLooping: true), new RandomProvider(0));
+        game.OpenScreen(battleScreen);
+        await battleScreen.CompleteTransitionAsync();
+        Assert.That(server.GetPlayableScreen(), Is.SameAs(battleScreen));
+        game.OpenScreen(new BattleLogPopupViewModel([]));
+        game.ShowDetails(new object());
+        Assert.That(server.GetPlayableScreen(), Is.SameAs(battleScreen));
+        Assert.That(model.PrepareExternalBattleTurn(model.Snapshot).Act.Phase, Is.EqualTo("battle"));
+        game.CloseScreen(battleScreen);
     }
 
     [Test]
@@ -602,7 +677,10 @@ public sealed class ExternalPlayerTests
             wireSnapshot.Map.Width == 8 &&
             wireSnapshot.Map.Height == 8 &&
             wireSnapshot.Map.Rows.Count == 8 &&
-            wireSnapshot.Map.Rows[0] == "44444444", Is.True);
+            wireSnapshot.Map.Rows[0] == "1414141414141414" &&
+            wireSnapshot.Map.Rows[2] == "1414525252141414" &&
+            wireSnapshot.Map.Rows[5] == "14141414145D1414" &&
+            wireSnapshot.Map.Rows[6] == "1414141414011414", Is.True);
         Assert.That(wireSnapshot.Objects.Any(item => item.Kind == "merchant" &&
             item.Name == "Merchant"), Is.True);
         Assert.That(wireSnapshot.Objects.Any(item => item.Kind == "bag"), Is.True);
@@ -1157,8 +1235,9 @@ public sealed class ExternalPlayerTests
         Assert.That(server.GetPlayableScreen(), Is.Not.Null);
     }
 
-    [Test]
-    public async Task CityScreenKeepsWorldPlayableForTheAgent()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CityScreenKeepsWorldPlayableForTheAgent(bool showDetails)
     {
         WorldMap map = TestHelpers.SimpleMap(6, 6);
         UnitDefinition soldierDefinition = TestHelpers.SimpleUnitDefinition("soldier", maxHitpoints: 100, initiative: 40, damage: 10) with
@@ -1202,6 +1281,13 @@ public sealed class ExternalPlayerTests
         ManagementScreenViewModel management = ManagementScreenViewModel.CreateForFortification(model, game, capital.Id);
         game.OpenScreen(management);
         GameControlServer server = new(game, NullLog.Instance);
+
+        if (showDetails)
+        {
+            game.ShowDetails(new object());
+        }
+        Assert.That(server.GetPlayableScreen(), Is.SameAs(world));
+        game.HideDetails();
 
         Assert.That(game.TopScreen, Is.SameAs(management));
         Assert.That(server.GetPlayableScreen(), Is.SameAs(world));
@@ -1280,8 +1366,13 @@ public sealed class ExternalPlayerTests
         GameControlServer server = new(game, NullLog.Instance);
 
         Assert.That(server.GetPlayableScreen(), Is.SameAs(dialog));
+        game.OpenScreen(new GameMenuViewModel(model, game));
+        game.ShowDetails(new object());
+        Assert.That(server.GetPlayableScreen(), Is.SameAs(dialog));
+        game.CloseScreen(game.Screens[^2]);
         PreparedAct<ExternalCommand> prepared = model.PrepareExternalDialog(model.Snapshot, dialog.FormatAgentDialog());
         Snapshot wireSnapshot = RoundTrip(prepared.Act);
+        Assert.That(wireSnapshot.Phase, Is.EqualTo(Phase.World));
         Assert.That(wireSnapshot.Dialog is not null &&
             wireSnapshot.Dialog.Speaker == "Squire" &&
             wireSnapshot.Dialog.Text == "Greetings, milord.", Is.True);
@@ -1324,8 +1415,13 @@ public sealed class ExternalPlayerTests
         GameControlServer server = new(game, NullLog.Instance);
 
         Assert.That(server.GetPlayableScreen(), Is.SameAs(loot));
+        game.OpenScreen(new GameMenuViewModel(model, game));
+        game.ShowDetails(new object());
+        Assert.That(server.GetPlayableScreen(), Is.SameAs(loot));
+        game.CloseScreen(game.Screens[^2]);
         PreparedAct<ExternalCommand> prepared = model.PrepareExternalReward(model.Snapshot, loot.FormatAgentReport());
         Snapshot wireSnapshot = RoundTrip(prepared.Act);
+        Assert.That(wireSnapshot.Phase, Is.EqualTo(Phase.World));
         Assert.That(wireSnapshot.Reward == "Treasure\nYou have captured resources.\nGold 40\nLife mana 2", Is.True);
         Assert.That(wireSnapshot.Commands.Count == 1 &&
             wireSnapshot.Commands[0].Index == 0 &&
@@ -2034,6 +2130,352 @@ public sealed class ExternalPlayerTests
         Assert.That(cityText, Does.Contain("city inventory"));
         Assert.That(cityText, Does.Contain("city-potion"));
         Assert.That(cityText, Does.Contain("stack-potion"));
+
+        using GameViewModel game = new TestGameViewModelBuilder().Build();
+        WorldScreenViewModel world = new(model, game, new RandomProvider(0));
+        game.ShowScreen(world);
+        world.CompleteGameStart();
+        TcpListener reservation = new(IPAddress.Loopback, 0);
+        reservation.Start();
+        int port = ((IPEndPoint)reservation.LocalEndpoint).Port;
+        reservation.Stop();
+        string address = $"http://127.0.0.1:{port}/";
+        using IDisposable server = GameControlServer.Start(game, NullLog.Instance, address);
+        using GrpcChannel channel = GrpcChannel.ForAddress(address);
+        GameControl.GameControlClient client = new(channel);
+        TestAgentSigning signer = new();
+        await signer.ChallengeAsync(client);
+        using (var unauthorized = signer.Watch(client))
+        {
+            var error = await Assert.ThrowsAsync<RpcException>(async () => await unauthorized.ResponseStream.MoveNext(CancellationToken.None));
+            Assert.That(error!.StatusCode, Is.EqualTo(StatusCode.Unauthenticated));
+        }
+        using JsonDocument pairing = await signer.ToolAsync(client, "connect", new { public_key = signer.PublicKey });
+        using (var unapproved = signer.Watch(client))
+        {
+            var error = await Assert.ThrowsAsync<RpcException>(async () => await unapproved.ResponseStream.MoveNext(CancellationToken.None));
+            Assert.That(error!.StatusCode, Is.EqualTo(StatusCode.PermissionDenied));
+        }
+        await ((ConfirmPromptViewModel)game.TopScreen!).ConfirmCommand.ExecuteAsync(null);
+        using var first = signer.Watch(client);
+        Assert.That(await first.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        ulong revision = first.ResponseStream.Current.Revision;
+        Assert.That(first.ResponseStream.Current.Commands.Select(command => command.Tool),
+            Is.EquivalentTo(new[] { ToolKind.Observe, ToolKind.Logs }), "Initial watch event asks for snapshot and logs.");
+        using var second = signer.Watch(client);
+        Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        TestAgentSigning other = new();
+        await other.ChallengeAsync(client);
+        using JsonDocument otherPairing = await other.ToolAsync(client, "connect", new { public_key = other.PublicKey });
+        await ((ConfirmPromptViewModel)game.TopScreen!).ConfirmCommand.ExecuteAsync(null);
+        using JsonDocument ownOffer = await signer.ToolAsync(client, "observe", new { quick_actions = true });
+        string nonce = ownOffer.RootElement.GetProperty("result").GetProperty("nonce").GetString()!;
+        using JsonDocument otherOffer = await other.ToolAsync(client, "observe", new { quick_actions = true });
+        using JsonDocument stillCurrent = await signer.ToolAsync(client, "observe", new { quick_actions = true, if_nonce = nonce });
+        Assert.That(stillCurrent.RootElement.GetProperty("result").GetProperty("status").GetString(), Is.EqualTo("unchanged"));
+        Task<bool> firstChange = first.ResponseStream.MoveNext(CancellationToken.None);
+        Task<bool> secondChange = second.ResponseStream.MoveNext(CancellationToken.None);
+        game.ShowDetails(new object());
+        game.HideDetails();
+        await model.RunAsync(() => { });
+        await Task.Delay(100);
+        Assert.That(firstChange.IsCompleted, Is.False, "Details and busy flags must not produce game changes.");
+        Assert.That(secondChange.IsCompleted, Is.False);
+        using JsonDocument afterNoOp = await signer.ToolAsync(client, "observe", new { quick_actions = true, if_nonce = nonce });
+        Assert.That(afterNoOp.RootElement.GetProperty("result").GetProperty("status").GetString(), Is.EqualTo("unchanged"));
+        var transfer = prepared.Commands.OfType<WorldTransferInventoryItemCommand>().First();
+        await model.World.DispatchCommandAsync(transfer);
+        Assert.That(await firstChange.WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        Assert.That(await secondChange.WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        Assert.That(first.ResponseStream.Current.Revision, Is.GreaterThan(revision));
+        Assert.That(second.ResponseStream.Current.Revision, Is.EqualTo(first.ResponseStream.Current.Revision));
+        Assert.That(first.ResponseStream.Current.Commands.Any(command =>
+            command.Tool == ToolKind.Observe), Is.True);
+        Assert.That(first.ResponseStream.Current.Commands.Any(command =>
+            command.Tool == ToolKind.Inspect && command.Arguments.Stack == "army"), Is.True);
+        Assert.That(first.ResponseStream.Current.Commands.Any(command =>
+            command.Tool == ToolKind.Inspect && command.Arguments.City == "city"), Is.True);
+        Assert.That(first.ResponseStream.Current.Commands.Any(command =>
+            command.Tool == ToolKind.Inspect && command.Arguments.Item == "city-potion"), Is.True);
+        Assert.That(first.ResponseStream.Current.Commands.Any(command =>
+            command.Tool == ToolKind.Logs), Is.True);
+        using JsonDocument logs = await signer.ToolAsync(client, "logs", new { log_after = 0UL });
+        JsonElement logResult = logs.RootElement.GetProperty("result");
+        Assert.That(logResult.GetProperty("status").GetString(), Is.EqualTo("ready"));
+        string[] logTexts = logResult.GetProperty("logs").EnumerateArray()
+            .Select(entry => entry.GetProperty("text").GetString()!).ToArray();
+        Assert.That(logTexts, Has.Some.Contains("WorldInventoryItemTransferredEvent"));
+        (List<LogLine> worldLines, _) = model.EventLog.Since(0);
+        Assert.That(worldLines.Any(line => line.Source == LogSource.World &&
+            line.Text.Contains("WorldInventoryItemTransferredEvent")), Is.True,
+            "World events must be logged with the world source.");
+        ulong logSequence = ulong.Parse(logResult.GetProperty("log_sequence").GetString()!,
+            CultureInfo.InvariantCulture);
+        using JsonDocument newer = await signer.ToolAsync(client, "logs", new { log_after = logSequence });
+        Assert.That(newer.RootElement.GetProperty("result").GetProperty("logs").GetArrayLength(), Is.Zero);
+        ScenarioEventPopupMessage message = new(
+            [new ScenarioTextSpan("Continue the story.", ScenarioTextSpanType.Text)], null, "Squire", null, true,
+            new AssetSoundKey.ScenarioEventVoice(new ScenarioId("test"), new ScenarioTextId("line")) { ModId = null });
+        ScenarioEventPopupViewModel dialog = new(model, game, [message, message], null);
+        game.OpenScreen(dialog);
+        Assert.That(await first.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        using JsonDocument firstPage = await signer.ToolAsync(client, "observe", new { });
+        using JsonDocument otherFirstPage = await other.ToolAsync(client, "observe", new { });
+        string firstPageNonce = firstPage.RootElement.GetProperty("result").GetProperty("nonce").GetString()!;
+        string oldPageNonce = otherFirstPage.RootElement.GetProperty("result").GetProperty("nonce").GetString()!;
+        using JsonDocument confirm = await signer.ToolAsync(client, "act", new { nonce = firstPageNonce, command = 0 });
+        Assert.That(await first.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        using JsonDocument staleConfirm = await other.ToolAsync(client, "act", new { nonce = oldPageNonce, command = 0 });
+        Assert.That(staleConfirm.RootElement.GetProperty("error").GetProperty("message").GetString(), Does.Contain("changed"));
+        Assert.That(dialog.IsOpen, Is.True);
+        dialog.Close();
+        Assert.That(await first.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        BattleState battleState = new BattleStateBuilder(session.EngineContext.Definitions)
+            .Add(TestHelpers.SimpleBattleUnit(new BattleUnitId(1), new WorldUnitId("hero"), leader.Id, BattleSide.Attacker, hitpoints: 80))
+            .Add(TestHelpers.SimpleBattleUnit(new BattleUnitId(2), new WorldUnitId("guard"), guard.Id, BattleSide.Defender, hitpoints: 35))
+            .Build(BattleModifiers.None, TestHelpers.SimpleBattleInfo());
+        await model.RunAsync(() => session.StartBattle(new BattleSession(session.EngineContext, battleState,
+            NullBattleUnitUpgradeResolver.Instance, _ => { }, isAttackerAi: false, isDefenderAi: false,
+            canAutoResolve: true, new WorldPosition(3, 3))));
+        Assert.That(await first.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        foreach (int move in Enumerable.Range(0, 2))
+        {
+            Task<bool> changed = first.ResponseStream.MoveNext(CancellationToken.None);
+            var current = model.ActiveBattle!.State.CurrentUnitId;
+            var result = await model.ActiveBattle.DispatchCommandAsync(new BattleDefendCommand(current));
+            Assert.That(result.Failed, Is.False);
+            Assert.That(await changed.WaitAsync(TimeSpan.FromSeconds(3)), Is.True, $"Battle action {move} must notify clients.");
+            Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
+        }
+        (List<LogLine> battleLines, _) = model.EventLog.Since(logSequence);
+        Assert.That(battleLines.Any(line => line.Source == LogSource.Battle), Is.True,
+            "Battle events must be logged with the battle source.");
+        using CancellationTokenSource cancellation = new();
+        Task<bool> stoppedStream = first.ResponseStream.MoveNext(cancellation.Token);
+        cancellation.Cancel();
+        var cancelled = await Assert.ThrowsAsync<RpcException>(async () => await stoppedStream);
+        Assert.That(cancelled!.StatusCode, Is.EqualTo(StatusCode.Cancelled));
+        server.Dispose();
+
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task GameEventLogReportsBattleLootAtWorldLevel(bool withLoot)
+    {
+        WorldMap map = TestHelpers.SimpleMap(6, 6);
+        UnitDefinition leaderDefinition = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 10, leadership: 3);
+        ItemDefinition potion = TestHelpers.SimpleItemDefinition(new ItemDefinitionId("potion"), ItemCategory.PotionHeal);
+        WorldPlayer human = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
+        WorldStack ours = TestHelpers.SimpleStack(
+            new WorldStackId("ours"),
+            human.Id,
+            new WorldPosition(5, 5),
+            new UnitGrid<WorldUnit>.Builder()
+                .Place(TestHelpers.SimpleUnit(new WorldUnitId("our-leader"), leaderDefinition), GridPosition.BackBottom, false)
+                .Build(),
+            movementPoints: 10);
+        WorldRuin ruin = new(
+            Id: new WorldFortificationId("ruin1"),
+            NameTextId: new ScenarioTextId("Ruins"),
+            Footprint: FortificationCalculator.CreateFootprint(new WorldPosition(2, 2), FortificationCalculator.RuinFootprint),
+            Variant: new WorldObjectVariant(0),
+            Garrison: UnitGrid<WorldUnit>.Empty,
+            Resources: withLoot ? new WorldResourceSet(200, 0, 0, 0, 0, 0) : WorldResourceSet.Empty,
+            Item: withLoot ? potion.Id : null,
+            LooterId: null,
+            AiPriority: 3);
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(leaderDefinition)
+            .WithDefinition(potion)
+            .WithDefinition(TestHelpers.SimpleLord(human.LordId, human.Race, LordCategory.Warrior))
+            .WithPlayer(human)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .WithStack(ours)
+            .WithRuin(ruin)
+            .BuildSession();
+        using GameModel model = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
+        await model.World.DispatchCommandAsync(new WorldStartGameCommand());
+        BattleState battleState = new BattleStateBuilder(session.EngineContext.Definitions)
+            .Add(TestHelpers.SimpleBattleUnit(new BattleUnitId(1), new WorldUnitId("our-leader"), leaderDefinition.Id, BattleSide.Attacker, hitpoints: 80))
+            .Build(BattleModifiers.None, TestHelpers.SimpleBattleInfo()) with
+        {
+            Outcome = new BattleOutcome(BattleSide.Attacker)
+        };
+
+        var result = await model.World.DispatchCommandAsync(new WorldResolveFortificationBattleCommand(
+            new WorldStackId("ours"), new WorldFortificationId("ruin1"), battleState));
+
+        Assert.That(result.Failed, Is.False);
+        (List<LogLine> lines, _) = model.EventLog.Since(0);
+        Assert.That(lines.Any(line => line.Source == LogSource.World && line.Text ==
+            (withLoot ? "Battle loot: found Gold 200, name" : "Battle loot: nothing found")), Is.True,
+            string.Join(" | ", lines.Select(line => $"{line.Source}: {line.Text}")));
+    }
+
+    [Test]
+    public void MapRowsFollowTheByteEncoding()
+    {
+        WorldMap map = TestHelpers.BuildMap([
+            "H+^=R~E.",
+            "D.^H+=^U",
+            "........"
+        ]);
+        UnitDefinition leaderDefinition = TestHelpers.SimpleLeaderDefinition(
+            TestHelpers.SimpleUnitDefinition("leader", maxHitpoints: 100, initiative: 50, damage: 10),
+            movementPoints: 0, leadership: 1);
+        WorldPlayer human = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map) with
+        {
+            FogOfWar = TestHelpers.BuildFogOfWar([
+                ".......?",
+                "?.......",
+                "........"
+            ])
+        };
+        WorldPlayer cityOwner = TestHelpers.SimplePlayer(new WorldPlayerId(2), WorldRace.Human, map);
+        WorldPlayer undead = TestHelpers.SimplePlayer(new WorldPlayerId(3), WorldRace.Undead, map);
+        WorldStack ownInFog = Stack("own-fog", human.Id, new WorldPosition(7, 0), leaderDefinition);
+        WorldStack ownOnCity = Stack("own-city", human.Id, new WorldPosition(3, 1), leaderDefinition);
+        WorldStack visibleEnemy = Stack("visible-enemy", undead.Id, new WorldPosition(1, 0), leaderDefinition);
+        WorldStack hiddenEnemy = Stack("hidden-enemy", undead.Id, new WorldPosition(2, 0), leaderDefinition) with
+        {
+            Concealed = true
+        };
+        WorldStack foggedEnemy = Stack("fogged-enemy", undead.Id, new WorldPosition(0, 1), leaderDefinition) with
+        {
+            Concealed = true
+        };
+        WorldCityDefinitionId cityDefinitionId = new(WorldRace.Human, 1);
+        WorldCity city = new(
+            Id: new WorldFortificationId("town"),
+            NameTextId: new ScenarioTextId("Town"),
+            DefinitionId: cityDefinitionId,
+            OwnerId: cityOwner.Id,
+            SubraceId: TestHelpers.NeutralSubrace.Id,
+            Footprint: new WorldFootprint(new WorldPosition(3, 1), 2, 1),
+            Garrison: UnitGrid<WorldUnit>.Empty,
+            Inventory: WorldInventory.Empty,
+            AiPriority: 0,
+            RiotTurns: 0,
+            GrowthTurn: 0);
+        WorldCapital capital = new(
+            Id: new WorldFortificationId("cap"),
+            NameTextId: new ScenarioTextId("Cap"),
+            OwnerId: undead.Id,
+            Footprint: new WorldFootprint(new WorldPosition(2, 2), 1, 1),
+            Garrison: UnitGrid<WorldUnit>.Empty,
+            Inventory: WorldInventory.Empty,
+            AiPriority: 0,
+            CapturedById: human.Id);
+        (GameSession session, _) = new TestWorldEngineBuilder()
+            .WithMap(map)
+            .WithDefinition(leaderDefinition)
+            .WithDefinition(TestHelpers.SimpleCityDefinition(cityDefinitionId, WorldResourceSet.Empty))
+            .WithDefinition(TestHelpers.SimpleLord(human.LordId, human.Race, LordCategory.Warrior))
+            .WithDefinition(TestHelpers.SimpleLord(cityOwner.LordId, cityOwner.Race, LordCategory.Warrior))
+            .WithDefinition(TestHelpers.SimpleLord(undead.LordId, undead.Race, LordCategory.Warrior))
+            .WithDefinition(new WorldLandmarkDefinition(
+                new WorldLandmarkDefinitionId("g000mg0001"),
+                new GlobalTextId("Stone"),
+                new GlobalTextId("desc"),
+                WorldLandmarkType.Structure,
+                false,
+                1,
+                1))
+            .WithPlayer(human)
+            .WithPlayer(cityOwner)
+            .WithPlayer(undead)
+            .WithSubrace(TestHelpers.NeutralSubrace)
+            .WithStack(ownInFog)
+            .WithStack(ownOnCity)
+            .WithStack(visibleEnemy)
+            .WithStack(hiddenEnemy)
+            .WithStack(foggedEnemy)
+            .WithCity(city)
+            .WithCapital(capital)
+            .WithRuin(Ruin("intact", new WorldPosition(5, 1), looter: null))
+            .WithRuin(Ruin("looted", new WorldPosition(1, 2), human.Id))
+            .WithRod(new WorldRod(new WorldRodId("rod"), human.Id, new WorldPosition(6, 1)))
+            .WithResourceNode(new WorldResourceNode(
+                new WorldResourceNodeId("gold"),
+                new WorldPosition(2, 1),
+                WorldResourceType.Gold,
+                AiPriority: 0))
+            .WithBag(new WorldBag(
+                new WorldBagId("bag"),
+                new WorldPosition(3, 2),
+                new WorldObjectVariant(0),
+                WorldInventory.Empty,
+                AiPriority: 0))
+            .WithTomb(new WorldTomb(
+                new WorldTombId("tomb"),
+                new WorldPosition(7, 1),
+                human.Id,
+                leaderDefinition.Id,
+                LeaderName: null,
+                DestroyerPlayerId: null,
+                DestroyerLeaderDefinitionId: null,
+                DestroyerLeaderName: null,
+                Turn: 1))
+            .WithLandmark(new WorldLandmark(
+                new WorldLandmarkId("stone"),
+                new WorldLandmarkDefinitionId("g000mg0001"),
+                new WorldFootprint(new WorldPosition(0, 2), 1, 1)))
+            .WithSite(new WorldMageSite(
+                new WorldSiteId("mage"),
+                new WorldFootprint(new WorldPosition(4, 2), 1, 1),
+                new WorldObjectVariant(0),
+                new ScenarioTextId("Mage"),
+                new ScenarioTextId("Greeting"),
+                [],
+                [],
+                AiPriority: 0))
+            .BuildSession();
+
+        PreparedAct<IWorldCommand<Empty>> prepared = ExternalObservation.PrepareWorld(
+            session.World.State,
+            session.EngineContext,
+            TestGameTextProvider.Instance,
+            human.Id);
+        Snapshot wireSnapshot = RoundTrip(prepared.Act);
+
+        Assert.That(wireSnapshot.Map.Rows, Is.EqualTo(new[]
+        {
+            "040216170C1C1801",
+            "001457012050275E",
+            "5F512E5D53141414"
+        }));
+
+        static WorldStack Stack(string id, WorldPlayerId owner, WorldPosition position, UnitDefinition leader)
+        {
+            return TestHelpers.SimpleStack(
+                new WorldStackId(id),
+                owner,
+                position,
+                TestHelpers.SingleUnitGrid(new WorldUnitId(id), leader),
+                movementPoints: 0);
+        }
+
+        static WorldRuin Ruin(string id, WorldPosition position, WorldPlayerId? looter)
+        {
+            return new WorldRuin(
+                new WorldFortificationId(id),
+                new ScenarioTextId(id),
+                new WorldFootprint(position, 1, 1),
+                new WorldObjectVariant(0),
+                UnitGrid<WorldUnit>.Empty,
+                WorldResourceSet.Empty,
+                Item: null,
+                looter,
+                AiPriority: 0);
+        }
     }
 
     private static Snapshot RoundTrip(ExternalAct act) =>

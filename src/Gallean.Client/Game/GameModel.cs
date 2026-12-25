@@ -28,6 +28,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
         Scenario = session.EngineContext.Scenario;
         Globals = session.EngineContext.Globals;
         World = new WorldModel(this, session.World, log);
+        EventLog = new GameEventLog(World, Definitions, Texts);
         Snapshot = BuildSnapshot();
 
         battleStartedSubscription = session.BattleStarted.Subscribe(OnBattleStarted);
@@ -39,6 +40,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
     public GlobalVariables Globals { get; }
     public ILog Log { get; }
     public WorldModel World { get; }
+    public GameEventLog EventLog { get; }
 
     public GameSnapshot Snapshot
     {
@@ -64,6 +66,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
     {
         battleStartedSubscription.Dispose();
         messages?.Dispose();
+        EventLog.Dispose();
     }
 
     internal void SetMessageEndpoint(Uri endpoint)
@@ -119,6 +122,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
         BattleModel model = new(this, battle, Log);
         activeBattle = model;
         messages?.WatchBattle(model);
+        EventLog.WatchBattle(model);
     }
 
     private IDisposable BeginAction()

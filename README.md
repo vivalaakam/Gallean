@@ -120,6 +120,15 @@ agents connecting to the game and `Agent` for direct decisions and event notific
   to submit a command index with the observation's `nonce`. Results use
   `ControlStatus`, a typed `Snapshot`, and `CommandKind` with a `oneof` of
   command parameters. Nonces and command indexes use integer fields.
+- Use `GameControl.Watch` with a signed `Observe` command to stream `GameChange`
+  events. Each event lists the client commands whose results changed: `Observe`
+  for the snapshot and pending decision, `Inspect` with the affected
+  `unit`/`item`/`stack`/`city`, and `Logs` for new game log lines. Use
+  `TOOL_KIND_LOGS` with `arguments.log_after` to read `LogLine` entries
+  (`source` is `LOG_SOURCE_WORLD` or `LOG_SOURCE_BATTLE`) and the latest
+  `log_sequence`; log entries are keyed by `play_id`. After a battle ends the
+  world log gains a `Battle loot: found ...` or `Battle loot: nothing found`
+  summary line.
 - Use `TOOL_KIND_TAKE_CONTROL` with `arguments.autoplay = true` for exclusive control. Include the
   returned `session` in `TOOL_KIND_OBSERVE` to receive the next pending decision.
   Submit the `session` and the observation's `decision` with the command index.
