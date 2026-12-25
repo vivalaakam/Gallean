@@ -4378,9 +4378,9 @@ public sealed class GamepadControllerTests
             .WithDefinition(healSpell)
             .WithDefinition(blessSpell)
             .WithDefinition(hasteSpell)
-            .WithResearchableSpell(new WorldSpellResearchCost(WorldRace.Human, healId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
-            .WithResearchableSpell(new WorldSpellResearchCost(WorldRace.Human, blessId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
-            .WithResearchableSpell(new WorldSpellResearchCost(WorldRace.Human, hasteId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
+            .WithResearchableSpell(new WorldSpellResearchCost(player.LordId, healId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
+            .WithResearchableSpell(new WorldSpellResearchCost(player.LordId, blessId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
+            .WithResearchableSpell(new WorldSpellResearchCost(player.LordId, hasteId, new WorldResourceSet(100, 0, 0, 0, 0, 0)))
             .WithCapital(capital)
             .WithSubrace(TestHelpers.NeutralSubrace)
             .BuildSession();
