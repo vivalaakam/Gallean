@@ -62,11 +62,6 @@ internal sealed partial class GameModel
         return ExternalObservation.PrepareConfirm(snapshot.WorldState, snapshot.ViewPlayerId, dialog: dialog);
     }
 
-    public PreparedAct<ExternalCommand> PrepareExternalIncome(GameSnapshot snapshot, ExternalTurnIncome income)
-    {
-        return ExternalObservation.PrepareConfirm(snapshot.WorldState, snapshot.ViewPlayerId, income: income);
-    }
-
     public bool IsExternal(WorldPlayerId playerId)
     {
         return externalPlayers.IsAssigned(playerId);
@@ -208,11 +203,6 @@ internal sealed partial class GameModel
     public async Task<bool> ConfirmExternalDialogAsync(WorldPlayerId playerId, ExternalDialog dialog)
     {
         return await ConfirmExternalTurnIncomeCoreAsync(playerId, dialog, null);
-    }
-
-    public async Task<bool> ConfirmExternalIncomeAsync(WorldPlayerId playerId, ExternalTurnIncome income)
-    {
-        return await ConfirmExternalTurnIncomeCoreAsync(playerId, null, income);
     }
 
     private async Task<bool> ConfirmExternalTurnIncomeCoreAsync(

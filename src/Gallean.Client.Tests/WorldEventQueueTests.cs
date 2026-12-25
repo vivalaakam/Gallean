@@ -491,11 +491,6 @@ public sealed class WorldEventQueueTests
 
         queue.Stop();
 
-        Entry.TurnIncome turnIncome = Assert.IsOfType<Entry.TurnIncome>(queue.PlayNext());
-        Assert.That(turnIncome.PlayerId, Is.EqualTo(player.Id));
-
-        queue.Stop();
-
         session.World.DispatchCommand(new WorldMoveStackCommand(stack.Id, enemyStack.Position, AvoidBattles: false));
         WorldState stateAfterMove = session.World.State;
 
@@ -558,11 +553,6 @@ public sealed class WorldEventQueueTests
         Entry.TurnStart turnStart = Assert.IsOfType<Entry.TurnStart>(startEntry);
 
         Assert.That(turnStart.PlayerId, Is.EqualTo(player.Id));
-
-        queue.Stop();
-
-        Entry.TurnIncome turnIncome = Assert.IsOfType<Entry.TurnIncome>(queue.PlayNext());
-        Assert.That(turnIncome.PlayerId, Is.EqualTo(player.Id));
 
         queue.Stop();
 
@@ -630,11 +620,6 @@ public sealed class WorldEventQueueTests
         Entry.TurnStart turnStart = Assert.IsOfType<Entry.TurnStart>(startEntry);
 
         Assert.That(turnStart.PlayerId, Is.EqualTo(player.Id));
-
-        queue.Stop();
-
-        Entry.TurnIncome turnIncome = Assert.IsOfType<Entry.TurnIncome>(queue.PlayNext());
-        Assert.That(turnIncome.PlayerId, Is.EqualTo(player.Id));
 
         queue.Stop();
 

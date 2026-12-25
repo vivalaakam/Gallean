@@ -1303,48 +1303,6 @@ public sealed class ExternalPlayerTests
     }
 
     [Test]
-    public async Task IncomeScreenOffersConfirmWithTurnIncome()
-    {
-        WorldMap map = TestHelpers.SimpleMap(2, 2);
-        WorldPlayer human = TestHelpers.SimplePlayer(new WorldPlayerId(1), WorldRace.Human, map);
-        (GameSession session, _) = new TestWorldEngineBuilder()
-            .WithMap(map)
-            .WithDefinition(TestHelpers.SimpleLord(human.LordId, human.Race, LordCategory.Warrior))
-            .WithPlayer(human)
-            .BuildSession();
-        using GameModel model = new(session, TestGameTextProvider.Instance, NullLog.Instance, SynchronousTaskScheduler.Instance);
-        await model.World.DispatchCommandAsync(new WorldStartGameCommand());
-        using GameViewModel game = new TestGameViewModelBuilder().Build();
-        WorldScreenViewModel world = new(model, game, new RandomProvider(0));
-        game.ShowScreen(world);
-        world.CompleteGameStart();
-        TurnIncomeScreenViewModel income = new(model, game, 7, new WorldResourceSet(120, 3, 0, 5, 1, 2));
-        game.OpenScreen(income);
-        GameControlServer server = new(game, NullLog.Instance);
-
-        Assert.That(server.GetPlayableScreen(), Is.SameAs(income));
-        PreparedAct<ExternalCommand> prepared = model.PrepareExternalIncome(model.Snapshot, income.FormatAgentIncome());
-        Snapshot wireSnapshot = RoundTrip(prepared.Act);
-        Assert.That(wireSnapshot.Income is not null &&
-            wireSnapshot.Income.Turn == 7 &&
-            wireSnapshot.Income.Gold == 120 &&
-            wireSnapshot.Income.DeathMana == 3 &&
-            wireSnapshot.Income.RuneMana == 0 &&
-            wireSnapshot.Income.LifeMana == 5 &&
-            wireSnapshot.Income.InfernalMana == 1 &&
-            wireSnapshot.Income.GroveMana == 2, Is.True);
-        Assert.That(wireSnapshot.Commands.Count == 1 &&
-            wireSnapshot.Commands[0].Index == 0 &&
-            wireSnapshot.Commands[0].Kind == CommandKind.Confirm, Is.True);
-        Assert.That(wireSnapshot.Commands.Any(command => command.Kind == CommandKind.EndTurn), Is.False);
-
-        await income.ExecuteExternalCommandAsync(prepared.CommandAt(0));
-
-        Assert.That(income.IsOpen, Is.False);
-        Assert.That(server.GetPlayableScreen(), Is.SameAs(world));
-    }
-
-    [Test]
     public async Task RewardScreenOffersConfirmWithReward()
     {
         WorldMap map = TestHelpers.SimpleMap(2, 2);

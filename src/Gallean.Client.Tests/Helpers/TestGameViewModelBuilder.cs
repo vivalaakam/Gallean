@@ -14,7 +14,7 @@ internal sealed class TestGameViewModelBuilder
     private LeaderStore leaderStore = new(Path.Combine(TestContext.CurrentContext.WorkDirectory, "leaders"));
     private CustomScenarioStore customScenarioStore = new(Path.Combine(TestContext.CurrentContext.WorkDirectory, "scenarios"));
     private GameSettingsStore settingsStore = new(Path.Combine(TestContext.CurrentContext.WorkDirectory, "settings"));
-    private GameSettingsSource settingsSource = new(GameSettings.Default with { ShowTurnIncome = false });
+    private GameSettingsSource settingsSource = new(GameSettings.Default);
     private ClientVersion clientVersion = new("0.1.0", "2d40300");
     private IRandomProvider random = new RandomProvider(0);
 

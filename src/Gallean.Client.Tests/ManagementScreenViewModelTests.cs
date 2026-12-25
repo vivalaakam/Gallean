@@ -114,11 +114,8 @@ public sealed class ManagementScreenViewModelTests
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
         ManagementScreenViewModel screen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, capital.Id);
 
-        Assert.That(screen.Tabs, Has.Count.EqualTo(1));
         Assert.That(FormatTab(screen.Tab), Is.EqualTo("CityTabViewModel | Capital"));
         Assert.That(screen.Tab.FillsWindow, Is.True);
-        Assert.That(screen.SelectNextTabCommand.CanExecute(null), Is.False);
-        Assert.That(screen.SelectPreviousTabCommand.CanExecute(null), Is.False);
     }
 
     [Test]
@@ -157,10 +154,8 @@ public sealed class ManagementScreenViewModelTests
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
         ManagementScreenViewModel screen = ManagementScreenViewModel.CreateForFortification(gameModel, gameViewModel, city.Id);
 
-        Assert.That(screen.Tabs, Has.Count.EqualTo(1));
         Assert.That(FormatTab(screen.Tab), Is.EqualTo("CityTabViewModel | City"));
         Assert.That(screen.Tab.FillsWindow, Is.True);
-        Assert.That(screen.SelectNextTabCommand.CanExecute(null), Is.False);
     }
 
     [Test]
@@ -186,20 +181,12 @@ public sealed class ManagementScreenViewModelTests
             TestHelpers.StackUnitGrid(stackDefinitions, [(leader, GridPosition.FrontBottom)]),
             movementPoints: 20);
 
-        WorldStack adjacentStack = stack with
-        {
-            Id = new WorldStackId("Hugin"),
-            Position = new WorldPosition(5, 4),
-            Units = TestHelpers.StackUnitGrid(stackDefinitions, [(leader with { Id = new WorldUnitId("huginLeader") }, GridPosition.FrontBottom)])
-        };
-
         (GameSession session, _) = new TestWorldEngineBuilder()
             .WithMap(map)
             .WithDefinition(TestHelpers.SimpleLord(player.LordId, player.Race, LordCategory.Warrior))
             .WithPlayer(player)
             .WithDefinition(leaderDefinition)
             .WithStack(stack)
-            .WithStack(adjacentStack)
             .WithSubrace(TestHelpers.NeutralSubrace)
             .BuildSession();
 
@@ -209,10 +196,8 @@ public sealed class ManagementScreenViewModelTests
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
         ManagementScreenViewModel screen = ManagementScreenViewModel.CreateForStack(gameModel, gameViewModel, stack.Id);
 
-        Assert.That(screen.Tabs, Has.Count.EqualTo(1));
-        Assert.That(FormatTab(screen.Tab), Is.EqualTo("MapStackTabViewModel | Party"));
+        Assert.That(FormatTab(screen.Tab), Is.EqualTo("StackTabViewModel | Party"));
         Assert.That(screen.Tab.FillsWindow, Is.True);
-        Assert.That(screen.FortificationId, Is.Null);
     }
 
     [Test]
@@ -440,9 +425,7 @@ public sealed class ManagementScreenViewModelTests
         GameViewModel gameViewModel = new TestGameViewModelBuilder().Build();
         ManagementScreenViewModel screen = ManagementScreenViewModel.CreateForStack(gameModel, gameViewModel, stack.Id);
 
-        Assert.That(screen.Tabs, Has.Count.EqualTo(1));
-        Assert.That(FormatTab(screen.Tab), Is.EqualTo("MapStackTabViewModel | Party"));
-        Assert.That(screen.Type, Is.EqualTo(ManagementScreenType.Stack));
+        Assert.That(FormatTab(screen.Tab), Is.EqualTo("StackTabViewModel | Party"));
     }
 
     [Test]
