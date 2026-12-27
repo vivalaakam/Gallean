@@ -1535,6 +1535,8 @@ public sealed class VisualTests
         UnitDefinitionId undead = gameModel.Definitions.GetRace(WorldRace.Undead).Units[0];
 
         ScenarioEventPopupViewModel popup = new(
+        gameModel,
+        gameViewModel,
         [
             MakeScenarioPopupMessage(gameModel, "The dead stir in the barrows to the north, my lord. Our scouts do not return.", human, isPortraitLeft: true),
             MakeScenarioPopupMessage(gameModel, "Your scouts serve a new master now. Nevendaar will kneel before the risen.", undead, isPortraitLeft: false),
@@ -1572,6 +1574,8 @@ public sealed class VisualTests
         AssetSpriteKey.LordFace lordFace = new(WorldRace.Elf, 0, IsLarge: true) { ModId = null };
 
         ScenarioEventPopupViewModel popup = new(
+        gameModel,
+        gameViewModel,
         [
             new ScenarioEventPopupMessage(
                 [
@@ -1625,6 +1629,8 @@ public sealed class VisualTests
         await WaitForWorldAsync(window);
 
         ScenarioEventPopupViewModel popup = new(
+        gameModel,
+        gameViewModel,
         [
             new ScenarioEventPopupMessage([new ScenarioTextSpan("THE SIEGE OF TEMPERANCE", ScenarioTextSpanType.Text)], Emote: null, "", null, true, new AssetSoundKey.ScenarioEventVoice(new ScenarioId("test-scenario"), new ScenarioTextId("THE SIEGE OF TEMPERANCE")) { ModId = null })
         ],
@@ -1684,6 +1690,7 @@ public sealed class VisualTests
 
         gameViewModel.OpenScreen(LootScreenViewModel.CreateForRuin(
             gameModel,
+            gameViewModel,
             new WorldResourceSet(250, 0, 0, 0, 0, 0),
             new WorldItem(new WorldItemId("Item0001"), new ItemDefinitionId("G000IG0001"), Charges: null)));
 
@@ -1707,6 +1714,7 @@ public sealed class VisualTests
 
         gameViewModel.OpenScreen(LootScreenViewModel.CreateForItems(
             gameModel,
+            gameViewModel,
             new WorldInventory(
             [
                 new WorldItem(new WorldItemId("HealingPotion"), new ItemDefinitionId("G000IG0001"), Charges: null),
@@ -1734,6 +1742,7 @@ public sealed class VisualTests
 
         gameViewModel.OpenScreen(LootScreenViewModel.CreateForItems(
             gameModel,
+            gameViewModel,
             new WorldInventory(
             [
                 new WorldItem(new WorldItemId("Item0001"), new ItemDefinitionId("G000IG0001"), Charges: null),
@@ -1770,6 +1779,7 @@ public sealed class VisualTests
 
         gameViewModel.OpenScreen(LootScreenViewModel.CreateForSpells(
             gameModel,
+            gameViewModel,
             [new WorldSpellDefinitionId("G000SS0008"), new WorldSpellDefinitionId("G000SS0036")]));
 
         await CaptureAsync(window);
@@ -1790,7 +1800,7 @@ public sealed class VisualTests
 
         await WaitForWorldAsync(window);
 
-        gameViewModel.OpenScreen(LootScreenViewModel.CreateForCapturedResources(new WorldResourceSet(1250, 0, 0, 0, 180, 0)));
+        gameViewModel.OpenScreen(LootScreenViewModel.CreateForCapturedResources(gameModel, gameViewModel, new WorldResourceSet(1250, 0, 0, 0, 180, 0)));
 
         await CaptureAsync(window);
     }

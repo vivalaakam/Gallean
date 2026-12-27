@@ -3,9 +3,16 @@ using Gallean.Engine;
 
 namespace Gallean.Client;
 
-internal sealed class LootScreenViewModel : AbstractScreenViewModel
+internal sealed class LootScreenViewModel : AbstractGameScreenViewModel
 {
-    private LootScreenViewModel(TextSpans title, string text, ResourceSetViewModel? resources, ImmutableArray<LootItem> items)
+    private LootScreenViewModel(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        TextSpans title,
+        string text,
+        ResourceSetViewModel? resources,
+        ImmutableArray<LootItem> items)
+        : base(gameModel, gameViewModel)
     {
         Title = title;
         Text = text;
@@ -20,7 +27,54 @@ internal sealed class LootScreenViewModel : AbstractScreenViewModel
 
     public override bool CanContinue => true;
 
-    public static LootScreenViewModel CreateForRuin(GameModel gameModel, WorldResourceSet resources, WorldItem? item)
+    public string FormatAgentReport()
+    {
+        List<string> lines = [];
+
+        if (Title.Text.Length > 0)
+        {
+            lines.Add(Title.Text);
+        }
+
+        if (Text.Length > 0)
+        {
+            lines.Add(Text);
+        }
+
+        if (Resources is not null)
+        {
+            foreach (ResourceSetItemViewModel resource in Resources.Items)
+            {
+                if (resource.Value > 0)
+                {
+                    lines.Add($"{resource.Name} {resource.Value}");
+                }
+            }
+        }
+
+        foreach (LootItem item in Items)
+        {
+            if (item.Name.Length > 0)
+            {
+                lines.Add(item.Name);
+            }
+
+            if (item.Description.Length > 0)
+            {
+                lines.Add(item.Description);
+            }
+        }
+
+        string text = string.Join('\n', lines);
+
+        return text.Length <= 2000 ? text : text[..2000];
+    }
+
+    public static LootScreenViewModel CreateForRuin(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        WorldResourceSet resources,
+        WorldItem? item)
     {
         ImmutableArray<WorldItem> items = [];
 
@@ -48,10 +102,13 @@ internal sealed class LootScreenViewModel : AbstractScreenViewModel
             foundResources = null;
         }
 
-        return new LootScreenViewModel(TrSpans("You are victorious!"), text, foundResources, CreateItems(gameModel, items));
+        return new LootScreenViewModel(gameModel, gameViewModel, TrSpans("You are victorious!"), text, foundResources, CreateItems(gameModel, items));
     }
 
-    public static LootScreenViewModel CreateForItems(GameModel gameModel, WorldInventory inventory)
+    public static LootScreenViewModel CreateForItems(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        WorldInventory inventory)
     {
         string text;
 
@@ -68,10 +125,13 @@ internal sealed class LootScreenViewModel : AbstractScreenViewModel
             text = Tr("You found nothing.");
         }
 
-        return new LootScreenViewModel(TrSpans("Treasure"), text, null, CreateItems(gameModel, inventory.Items));
+        return new LootScreenViewModel(gameModel, gameViewModel, TrSpans("Treasure"), text, null, CreateItems(gameModel, inventory.Items));
     }
 
-    public static LootScreenViewModel CreateForSpells(GameModel gameModel, ImmutableArray<WorldSpellDefinitionId> spells)
+    public static LootScreenViewModel CreateForSpells(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        ImmutableArray<WorldSpellDefinitionId> spells)
     {
         string text;
 
@@ -84,16 +144,35 @@ internal sealed class LootScreenViewModel : AbstractScreenViewModel
             text = Tr("You received {0} spells.", spells.Length);
         }
 
-        return new LootScreenViewModel(TrSpans("New spells"), text, null, [.. spells.Select(spellId => CreateSpell(gameModel, spellId))]);
+        return new LootScreenViewModel(gameModel, gameViewModel, TrSpans("New spells"), text, null, [.. spells.Select(spellId => CreateSpell(gameModel, spellId))]);
     }
 
-    public static LootScreenViewModel CreateForCapturedResources(WorldResourceSet resources)
+    public static LootScreenViewModel CreateForCapturedResources(
+        GameModel gameModel,
+        GameViewModel gameViewModel,
+        WorldResourceSet resources)
     {
         return new LootScreenViewModel(
+            gameModel,
+            gameViewModel,
             TrSpans("Treasure"),
             Tr("You have captured resources."),
             new ResourceSetViewModel(resources, ResourceSetProjection.All),
             []);
+    }
+
+    internal Task ExecuteExternalCommandAsync(ExternalCommand command)
+    {
+        if (command is ExternalCommand.Confirm && IsOpen)
+        {
+            Close();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    protected override void OnSnapshotChanged(GameSnapshot current)
+    {
     }
 
     protected override bool TryClose()

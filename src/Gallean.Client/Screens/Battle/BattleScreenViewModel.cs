@@ -32,6 +32,8 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
     private BattleUnitId? inspectedUnitId;
     private LeaderEquipmentSlot? inspectedItemSlot;
     private bool isActing;
+    private int automatedTurnRunning;
+    private bool externalOutcomeRequested;
     private bool canWait;
     private bool canRetreat;
     private bool isGamepadConnected;
@@ -180,7 +182,8 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
 
     protected override bool IsBusy => base.IsBusy || isActing || TransitionState is not null || SideSwitchState is not null;
     private bool IsFinished => State.Outcome is not null;
-    private bool IsAiTurn => battle.IsAiTurn || IsAutoBattle;
+    private bool IsExternalTurn => !IsAutoBattle && State.Outcome is null && GameModel.IsExternalBattleTurn(State);
+    private bool IsAiTurn => battle.IsAiTurn || IsAutoBattle || IsExternalTurn;
 
     private BattlePositions Positions { get; set; }
     private BattleSide LeftSide => Positions.GetSide(BattlePosition.Left);
@@ -540,17 +543,58 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
         await PlayAiTurnAsync();
     }
 
+    public Task ResumeAutomatedTurnAsync()
+    {
+        return PlayAiTurnAsync();
+    }
+
     private async Task PlayAiTurnAsync()
     {
+        if (Interlocked.Exchange(ref automatedTurnRunning, 1) == 1)
+        {
+            return;
+        }
+
         try
         {
             while (true)
             {
                 await UpdateSidesAsync();
 
-                if (IsBusy || IsFinished || !IsAiTurn)
+                if (IsFinished)
+                {
+                    if (!IsBusy)
+                    {
+                        await ConfirmExternalOutcomeAsync();
+                    }
+
+                    break;
+                }
+
+                if (IsBusy || !IsAiTurn)
                 {
                     break;
+                }
+                else if (IsExternalTurn)
+                {
+                    try
+                    {
+                        IBattleCommand<Empty>? command = await GameModel.ChooseExternalBattleCommandAsync(State);
+
+                        if (command is null)
+                        {
+                            break;
+                        }
+
+                        await DispatchBattleActionAsync(command, animate: true);
+                    }
+                    catch (ExternalPlayerException ex)
+                    {
+                        GameModel.ReleaseExternalBattlePlayer(State);
+                        GameModel.Log.Error("External AI failed during battle.", ex);
+                        Game.ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
+                        break;
+                    }
                 }
                 else
                 {
@@ -566,6 +610,10 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
                 Tr("Failed to play the enemy turn.\n{0}", ex.Message),
                 Tr("Back"),
                 () => Game.ShowMainMenuCommand.Execute(null)));
+        }
+        finally
+        {
+            Interlocked.Exchange(ref automatedTurnRunning, 0);
         }
     }
 
@@ -687,7 +735,9 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
         TransitionState = new BattleWorldTransitionState(BattleTransitionType.Out);
     }
 
-    private bool CanTakeTurn()
+    internal bool CanConfirmBattleResult() => IsFinished && !IsBusy;
+
+    internal bool CanTakeTurn()
     {
         if (IsBusy)
         {
@@ -826,6 +876,38 @@ internal sealed partial class BattleScreenViewModel : AbstractGameScreenViewMode
             actionTargets,
             renderState);
     }
+
+    private async Task ConfirmExternalOutcomeAsync()
+    {
+        if (externalOutcomeRequested || !GameModel.IsExternal(ViewPlayerId))
+        {
+            return;
+        }
+
+        externalOutcomeRequested = true;
+
+        try
+        {
+            bool confirmed = await GameModel.ConfirmExternalBattleOutcomeAsync(
+                State,
+                ViewPlayerId,
+                OutcomeTitle,
+                OutcomeText.Text);
+
+            if (confirmed && CanConfirmBattleResult())
+            {
+                ExitBattle();
+            }
+        }
+        catch (ExternalPlayerException ex)
+        {
+            GameModel.ReleaseExternal(ViewPlayerId);
+            GameModel.Log.Error("External AI failed to confirm the battle.", ex);
+            Game.ShowError(Tr("The external AI did not answer.\n{0}", ex.Message));
+        }
+    }
+
+    internal Task ExecutePlayerCommandAsync(IBattleCommand<Empty> command) => TakeTurnAsync(command, animate: true);
 
     private async Task TakeTurnAsync(IBattleCommand<Empty> command, bool animate)
     {

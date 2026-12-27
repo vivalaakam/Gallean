@@ -7,7 +7,10 @@ namespace Gallean.Client;
 
 internal sealed partial class GameModel : ObservableObject, IDisposable
 {
+    private static long nextSnapshotNonce;
+    private long snapshotNonce = Interlocked.Increment(ref nextSnapshotNonce);
     private readonly IDisposable battleStartedSubscription;
+    private ExternalMessageFeed? messages;
     private readonly TaskScheduler scheduler;
     private volatile BattleModel? activeBattle;
     private volatile int activeActions;
@@ -25,6 +28,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
         Scenario = session.EngineContext.Scenario;
         Globals = session.EngineContext.Globals;
         World = new WorldModel(this, session.World, log);
+        EventLog = new GameEventLog(World, Definitions, Texts);
         Snapshot = BuildSnapshot();
 
         battleStartedSubscription = session.BattleStarted.Subscribe(OnBattleStarted);
@@ -36,6 +40,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
     public GlobalVariables Globals { get; }
     public ILog Log { get; }
     public WorldModel World { get; }
+    public GameEventLog EventLog { get; }
 
     public GameSnapshot Snapshot
     {
@@ -52,13 +57,22 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
     public string ScenarioId => Scenario.Definition.Id.Value;
     public string ScenarioName => Texts.GetScenarioText(Scenario.Definition.InfoTexts.Name);
     public BattleModel? ActiveBattle => activeBattle;
-    public bool IsBusy => activeActions > 0;
+    public bool IsBusy => Snapshot.IsBusy;
+    public long SnapshotNonce => Interlocked.Read(ref snapshotNonce);
 
     internal GameSession Session { get; }
 
     public void Dispose()
     {
         battleStartedSubscription.Dispose();
+        messages?.Dispose();
+        EventLog.Dispose();
+    }
+
+    internal void SetMessageEndpoint(Uri endpoint)
+    {
+        messages?.Dispose();
+        messages = new ExternalMessageFeed(World, Log, endpoint);
     }
 
     public Task ExecuteAiActionAsync()
@@ -105,7 +119,10 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
 
     private void OnBattleStarted(BattleSession battle)
     {
-        activeBattle = new BattleModel(this, battle, Log);
+        BattleModel model = new(this, battle, Log);
+        activeBattle = model;
+        messages?.WatchBattle(model);
+        EventLog.WatchBattle(model);
     }
 
     private IDisposable BeginAction()
@@ -123,7 +140,12 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
 
     private void PublishSnapshot()
     {
-        Snapshot = BuildSnapshot();
+        GameSnapshot snapshot = BuildSnapshot();
+        if (snapshot != Snapshot)
+        {
+            Interlocked.Exchange(ref snapshotNonce, Interlocked.Increment(ref nextSnapshotNonce));
+            Snapshot = snapshot;
+        }
     }
 
     private GameSnapshot BuildSnapshot()
@@ -132,7 +154,7 @@ internal sealed partial class GameModel : ObservableObject, IDisposable
 
         viewPlayerId = ResolveViewPlayerId(state, viewPlayerId);
 
-        return new GameSnapshot(state, activeBattle?.State, viewPlayerId);
+        return new GameSnapshot(state, activeBattle?.State, activeActions, viewPlayerId, externalPlayers.IsAssigned(viewPlayerId));
     }
 
     private static WorldPlayerId ResolveViewPlayerId(WorldState state, WorldPlayerId current)
