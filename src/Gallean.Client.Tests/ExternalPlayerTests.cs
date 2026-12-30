@@ -1361,7 +1361,7 @@ public sealed class ExternalPlayerTests
             PortraitKey: null,
             IsPortraitLeft: false,
             new AssetSoundKey.ScenarioEventVoice(new ScenarioId("test-scenario"), new ScenarioTextId("Second")) { ModId = null });
-        ScenarioEventPopupViewModel dialog = new(model, game, [first, second], modId: null);
+        ScenarioEventPopupViewModel dialog = new(model, game, [first, second], modId: null, voiceOver: true);
         game.OpenScreen(dialog);
         GameControlServer server = new(game, NullLog.Instance);
 
@@ -2216,7 +2216,7 @@ public sealed class ExternalPlayerTests
         ScenarioEventPopupMessage message = new(
             [new ScenarioTextSpan("Continue the story.", ScenarioTextSpanType.Text)], null, "Squire", null, true,
             new AssetSoundKey.ScenarioEventVoice(new ScenarioId("test"), new ScenarioTextId("line")) { ModId = null });
-        ScenarioEventPopupViewModel dialog = new(model, game, [message, message], null);
+        ScenarioEventPopupViewModel dialog = new(model, game, [message, message], null, voiceOver: true);
         game.OpenScreen(dialog);
         Assert.That(await first.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);
         Assert.That(await second.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)), Is.True);

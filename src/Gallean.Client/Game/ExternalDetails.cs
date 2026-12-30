@@ -247,13 +247,7 @@ internal static class ExternalDetails
         {
             text.Append('\n');
 
-            if (attack.Amount is not null)
-            {
-                text.Append(attack.Amount);
-                text.Append(' ');
-            }
-
-            AppendAttackBody(attack.Attack, text);
+            AppendAttackBody(attack, text);
         }
 
         foreach (SummonViewModel summon in details.Summons)
@@ -264,13 +258,7 @@ internal static class ExternalDetails
             text.Append(summon.Level);
             text.Append('\n');
 
-            if (summon.Attack.Amount is not null)
-            {
-                text.Append(summon.Attack.Amount);
-                text.Append(' ');
-            }
-
-            AppendAttackBody(summon.Attack.Attack, text);
+            AppendAttackBody(summon.Attack, text);
 
             foreach (StatRowViewModel row in summon.Stats)
             {
@@ -361,24 +349,8 @@ internal static class ExternalDetails
 
         text.Append('\n');
         AppendAttackBody(details.Attack, text);
-        text.Append("\ndamage ");
-        text.Append(FormatValue(details.Damage));
-
-        if (details.IsMaxDamage)
-        {
-            text.Append(" maximum");
-        }
-
         AppendAttack("secondary", details.SecondaryAttack, text);
         AppendAttack("alternative", details.AlternativeAttack, text);
-
-        if (details.DamageOverTime is { } overTime)
-        {
-            text.Append('\n');
-            text.Append(overTime.Status.Name);
-            text.Append(' ');
-            text.Append(overTime.Text);
-        }
 
         foreach (StatRowViewModel row in details.Stats)
         {
@@ -484,6 +456,25 @@ internal static class ExternalDetails
             text.Append(" (");
             text.Append(string.Join(", ", details));
             text.Append(')');
+        }
+
+        if (attack.Amount is { } amount)
+        {
+            text.Append("\ndamage ");
+            text.Append(FormatValue(amount.Value));
+
+            if (amount.IsMax)
+            {
+                text.Append(" maximum");
+            }
+
+            if (amount.DamageOverTime is { } overTime)
+            {
+                text.Append('\n');
+                text.Append(overTime.Status.Name);
+                text.Append(' ');
+                text.Append(overTime.Text);
+            }
         }
 
         if (attack.AttacksTwice)

@@ -226,7 +226,8 @@ public sealed class GamepadControllerTests
             ],
             []);
 
-        RaceSelectScreenViewModel screen = new(gameViewModel, NullAssetPreloader.Instance, texts, definitions, stats, scenario);
+        ScenarioModViewModel mod = new(Mod: null, texts, definitions, stats);
+        RaceSelectScreenViewModel screen = new(gameViewModel, NullAssetPreloader.Instance, mod, [mod], scenario);
         gameViewModel.ShowScreen(screen);
 
         return screen;
@@ -260,7 +261,8 @@ public sealed class GamepadControllerTests
             playableRaces,
             []);
 
-        ScenarioConfigurationScreenViewModel screen = new(gameViewModel, texts, definitions, stats, scenario, [.. playableRaces]);
+        ScenarioModViewModel mod = new(Mod: null, texts, definitions, stats);
+        ScenarioConfigurationScreenViewModel screen = new(gameViewModel, mod, [mod], scenario, [.. playableRaces]);
         gameViewModel.ShowScreen(screen);
 
         return screen;
