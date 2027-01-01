@@ -1,0 +1,87 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>31</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Gallean.Client.Android</AssemblyName>
+    <ApplicationId>org.gallean.client</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AndroidEnableMultiDex>true</AndroidEnableMultiDex>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidUseSharedRuntime>false</AndroidUseSharedRuntime>
+    <AndroidLinkMode>None</AndroidLinkMode>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gallean.Client\Gallean.Client.csproj" />
+    <ProjectReference Include="..\Gallean.Configuration\Gallean.Configuration.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" />
+    <PackageReference Include="NAudio.Core" />
+  </ItemGroup>
+
+  <!-- CoreCLR reads IsCoreClrRuntime from the native app config, which is generated from
+       runtimeconfig.json inside _GeneratePackageManagerJava. The Android build removes that
+       file before the target runs, so Mono.Android takes its Mono internal-call path and
+       CoreCLR aborts. Write it again immediately before that target. -->
+  <Target Name="PrepareAndroidRuntimeConfig"
+          BeforeTargets="_GeneratePackageManagerJava"
+          DependsOnTargets="_DefaultMicrosoftNETPlatformLibrary">
+    <GenerateRuntimeConfigurationFiles
+        AssetsFilePath="$(ProjectAssetsFile)"
+        TargetFramework="$(TargetFramework)"
+        TargetFrameworkMoniker="$(TargetFrameworkMoniker)"
+        RuntimeConfigPath="$(ProjectRuntimeConfigFilePath)"
+        RuntimeConfigDevPath="$(ProjectRuntimeConfigDevFilePath)"
+        RuntimeIdentifier="$(RuntimeIdentifier)"
+        PlatformLibraryName="$(MicrosoftNETPlatformLibrary)"
+        RuntimeFrameworks="@(RuntimeFramework)"
+        RollForward="$(RollForward)"
+        UserRuntimeConfig="$(UserRuntimeConfig)"
+        HostConfigurationOptions="@(RuntimeHostConfigurationOption)"
+        AdditionalProbingPaths="@(AdditionalProbingPath)"
+        IsSelfContained="$(SelfContained)"
+        WriteIncludedFrameworks="false"
+        GenerateProbingPathsToRuntimeConfigDevFile="$(GenerateProbingPathsToRuntimeConfigDevFile)"
+        GenerateHotReloadRuntimeOptionsToRuntimeConfigDevFile="$(EnableHotReloadInRuntimeConfigDevFile)"
+        AlwaysIncludeCoreFramework="$(AlwaysIncludeCoreFrameworkInRuntimeConfig)" />
+    <Error Condition="!Exists('$(ProjectRuntimeConfigFilePath)')" Text="Gallean could not write $(ProjectRuntimeConfigFilePath) before the Android native runtime config." />
+  </Target>
+
+  <!-- GameLoader reads Common.galleandata from AppContext.BaseDirectory. The Android
+       package does not copy the GameData content items there, so embed the archives
+       and extract them before the game loads. -->
+  <Target Name="EmbedGameData"
+          BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <GameDataArchiveDirectory>$(MSBuildThisFileDirectory)../Gallean.Entities.GameData/obj/</GameDataArchiveDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <EmbeddedResource Include="$(GameDataArchiveDirectory)Common.galleandata">
+        <LogicalName>GameData.Common.galleandata</LogicalName>
+      </EmbeddedResource>
+      <EmbeddedResource Include="$(GameDataArchiveDirectory)DziejeNevendaar.galleandata">
+        <LogicalName>GameData.DziejeNevendaar.galleandata</LogicalName>
+      </EmbeddedResource>
+      <EmbeddedResource Include="$(GameDataArchiveDirectory)Mns.galleandata">
+        <LogicalName>GameData.Mns.galleandata</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+    <Error Condition="!Exists('$(GameDataArchiveDirectory)Common.galleandata')" Text="Gallean could not find Common.galleandata to embed in the Android app." />
+    <Error Condition="!Exists('$(GameDataArchiveDirectory)DziejeNevendaar.galleandata')" Text="Gallean could not find DziejeNevendaar.galleandata to embed in the Android app." />
+    <Error Condition="!Exists('$(GameDataArchiveDirectory)Mns.galleandata')" Text="Gallean could not find Mns.galleandata to embed in the Android app." />
+  </Target>
+
+</Project>

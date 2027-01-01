@@ -58,6 +58,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Gallean.Client.Tests" />
+    <InternalsVisibleTo Include="Gallean.Client.Android" />
   </ItemGroup>
 
   <Target Name="EnsureAvaloniaXamlCompilation"

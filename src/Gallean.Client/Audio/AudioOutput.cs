@@ -49,6 +49,11 @@ internal sealed class AudioOutput : IDisposable
 
     private static async Task<IWavePlayer> CreateDeviceAsync()
     {
+        if (MobileHost.CreateAudioDevice is { } createAudioDevice)
+        {
+            return await createAudioDevice();
+        }
+
         if (OperatingSystem.IsWindows())
         {
             WasapiPlayerBuilder builder = new();
