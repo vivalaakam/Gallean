@@ -135,6 +135,11 @@ internal sealed partial class UiScaleDecorator : Decorator
         double actualFactor = GetActualScalingFactor(availableSize);
         double fitFactor = Math.Min(availableSize.Width / MinContentWidth, availableSize.Height / MinContentHeight);
 
+        if (OperatingSystem.IsAndroid() && fitFactor is > 0 and < 1)
+        {
+            return Math.Min(actualFactor, fitFactor);
+        }
+
         return Math.Min(actualFactor, Math.Max(fitFactor, 1));
     }
 

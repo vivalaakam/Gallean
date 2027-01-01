@@ -126,6 +126,11 @@ internal sealed class GamepadController : IDisposable
                 snapshot = rawSnapshot.ApplyNintendoLayout();
             }
 
+            if (IsWindowActive() && MobileHost.ConsumeCancel())
+            {
+                snapshot = (snapshot ?? default) with { B = true };
+            }
+
             bool isConnected = snapshot is not null;
             GamepadScope.SetIsConnected(window, isConnected);
 
@@ -268,7 +273,7 @@ internal sealed class GamepadController : IDisposable
                 activeWorld?.CancelRadialMenu();
                 pointerController.Deactivate(timestamp);
                 if (snapshot is { } preview && (preview.RightStickX != 0 || preview.RightStickY != 0) &&
-                    window is GameView { TopScreen: SettingsScreenViewModel } settingsWindow &&
+                    FindScreen() is { TopScreen: SettingsScreenViewModel } settingsWindow &&
                     settingsWindow.GetTopScreenRoot() is SettingsScreenView settingsView)
                 {
                     var stick = preview with { LeftStickX = preview.RightStickX, LeftStickY = preview.RightStickY };
@@ -306,9 +311,30 @@ internal sealed class GamepadController : IDisposable
         }
     }
 
+    private GameScreen? FindScreen()
+    {
+        if (window is ContentControl { Content: GameScreen direct })
+        {
+            return direct;
+        }
+
+        if (window is ContentControl { Content: Panel panel })
+        {
+            foreach (Control child in panel.Children)
+            {
+                if (child is GameScreen nested)
+                {
+                    return nested;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private WorldScreenView? GetActiveWorldView()
     {
-        if (window is not GameView { TopScreen: WorldScreenViewModel { IsActive: true } } gameView)
+        if (FindScreen() is not { TopScreen: WorldScreenViewModel { IsActive: true } } gameView)
         {
             return null;
         }
@@ -318,7 +344,7 @@ internal sealed class GamepadController : IDisposable
 
     private CityTabView? GetActiveCityView()
     {
-        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: CityTabViewModel } })
+        if (FindScreen() is not { TopScreen: ManagementScreenViewModel { SelectedTab: CityTabViewModel } })
         {
             return null;
         }
@@ -328,7 +354,7 @@ internal sealed class GamepadController : IDisposable
 
     private StackTabView? GetActiveStackView()
     {
-        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: StackTabViewModel } })
+        if (FindScreen() is not { TopScreen: ManagementScreenViewModel { SelectedTab: StackTabViewModel } })
         {
             return null;
         }
@@ -338,7 +364,7 @@ internal sealed class GamepadController : IDisposable
 
     private BattleScreenView? GetActiveBattleView()
     {
-        if (window is not GameView { TopScreen: BattleScreenViewModel { IsBattleOver: false, TransitionState: null, SideSwitchState: null } } gameView)
+        if (FindScreen() is not { TopScreen: BattleScreenViewModel { IsBattleOver: false, TransitionState: null, SideSwitchState: null } } gameView)
         {
             return null;
         }
@@ -348,7 +374,7 @@ internal sealed class GamepadController : IDisposable
 
     private SpellbookTabView? GetActiveSpellbookView()
     {
-        if (window is not GameView { TopScreen: ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel { IsInForeground: true } } })
+        if (FindScreen() is not { TopScreen: ManagementScreenViewModel { SelectedTab: SpellbookTabViewModel { IsInForeground: true } } })
         {
             return null;
         }
@@ -437,7 +463,7 @@ internal sealed class GamepadController : IDisposable
 
     private void EnsureScreenFocus()
     {
-        if (window is not GameView gameView)
+        if (FindScreen() is not { } gameView)
         {
             return;
         }
@@ -467,7 +493,7 @@ internal sealed class GamepadController : IDisposable
             return;
         }
 
-        if (!GameView.FocusFirstFocusable(root))
+        if (!GameScreen.FocusFirstFocusable(root))
         {
             lastFallbackRoot = root;
         }

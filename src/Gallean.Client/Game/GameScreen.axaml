@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Gallean.Client"
+             x:Class="Gallean.Client.GameScreen"
+             x:DataType="local:GameViewModel"
+             IsWindowed="{Binding IsWindowed}"
+             TopScreen="{Binding TopScreen}"
+             Language="{Binding Language}"
+             local:SettingsScope.Settings="{Binding Settings}"
+             Background="{StaticResource WindowBackgroundBrush}">
+
+  <UserControl.Template>
+    <ControlTemplate TargetType="local:GameScreen">
+      <Panel>
+        <local:AnimatedTextSegmentShaderPrecompileVisual />
+        <local:AnimatedTextSmokeShaderPrecompileVisual />
+        <local:BattleBackgroundShaderPrecompileVisual />
+        <local:BattleFluidShaderPrecompileVisual />
+        <local:BattleFluidCoverShaderPrecompileVisual />
+        <local:BattleFluidHazeShaderPrecompileVisual />
+        <local:BattleGroundCoverShaderPrecompileVisual />
+        <local:BattleRainShaderPrecompileVisual />
+        <local:BattleShadowShaderPrecompileVisual />
+        <local:BattleSideSwitchShaderPrecompileVisual />
+        <local:BattleSnowShaderPrecompileVisual />
+        <local:BattleUnitShaderPrecompileVisual />
+        <local:BattleWorldTransitionShaderPrecompileVisual />
+        <local:WorldBackdropShaderPrecompileVisual />
+        <local:WorldBattleTransitionShaderPrecompileVisual />
+        <local:WorldHighlightShaderPrecompileVisual />
+        <local:WorldMountainCloudShaderPrecompileVisual />
+        <local:VideoGrainShaderPrecompileVisual />
+        <local:WorldReachShaderPrecompileVisual />
+
+        <Panel Background="{TemplateBinding Background}" IsVisible="{Binding !PaintsOwnBackground}" />
+        <VisualLayerManager x:Name="PART_VisualLayerManager">
+          <local:UiScaleDecorator MinContentWidth="1280" MinContentHeight="720">
+            <Panel>
+              <ContentPresenter x:Name="PART_ContentPresenter"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Margin="{TemplateBinding Padding}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+              <local:CursorVisual CursorType="{Binding TopScreen.CursorType}"
+                                  HideInGamepadMode="{Binding TopScreen.HideCursorInGamepadMode}"
+                                  IsHitTestVisible="False" />
+            </Panel>
+          </local:UiScaleDecorator>
+        </VisualLayerManager>
+      </Panel>
+    </ControlTemplate>
+  </UserControl.Template>
+
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding EscapeCommand}" />
+    <KeyBinding Gesture="Space" Command="{Binding ContinueCommand}" />
+    <KeyBinding Gesture="Enter" Command="{Binding ContinueCommand}" />
+    <KeyBinding Gesture="F5" Command="{Binding QuickSaveCommand}" />
+    <KeyBinding Gesture="F9" Command="{Binding QuickLoadCommand}" />
+    <KeyBinding Gesture="F11" Command="{Binding ToggleWindowedCommand}" />
+    <KeyBinding Gesture="F12" Command="{Binding DevTools.ToggleCommand}" />
+    <KeyBinding Gesture="Meta+W" Command="{Binding OpenExitPromptCommand}" />
+  </UserControl.KeyBindings>
+
+  <Panel>
+    <ItemsControl x:Name="ScreenHost" Classes.hints="{Binding ShowHints}" ItemsSource="{Binding Screens}">
+      <ItemsControl.Styles>
+        <Style Selector="ItemsControl#ScreenHost > ContentPresenter > :is(UserControl)">
+          <Setter Property="Focusable" Value="True" />
+          <Setter Property="KeyboardNavigation.IsTabStop" Value="False" />
+        </Style>
+        <Style Selector=":is(Button).default[(local|ScreenPanel.IsTopmost)=True]">
+          <Setter Property="IsDefault" Value="True" />
+        </Style>
+        <Style Selector="ItemsControl#ScreenHost.hints local|HotkeyHint[(local|ScreenPanel.IsTopmost)=True] /template/ Panel#PART_Hint">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="ItemsControl#ScreenHost > ContentPresenter.backdrop">
+          <Setter Property="Effect">
+            <BlurEffect Radius="30" />
+          </Setter>
+          <Setter Property="CacheMode">
+            <local:BitmapCacheTemplate />
+          </Setter>
+        </Style>
+      </ItemsControl.Styles>
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <local:ScreenPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+    </ItemsControl>
+
+    <ContentControl Content="{Binding DevTools}" />
+
+    <Grid RowDefinitions="*,Auto,3*" IsHitTestVisible="False">
+      <ContentControl Grid.Row="1" Content="{Binding Alert}" ClipToBounds="False" />
+    </Grid>
+  </Panel>
+
+</UserControl>
